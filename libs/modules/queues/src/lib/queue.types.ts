@@ -1,0 +1,41 @@
+import type { QueueName } from './queue.constants';
+
+export interface PushJobPayload {
+  notificationId: number;
+  appId: number;
+  targetUserIds?: string[];
+}
+
+export interface HttpCronJobPayload {
+  cronJobId: number;
+  isManual?: boolean;
+}
+
+/** EJS templates rendered by the worker (`assets/templates/<template>.ejs`). */
+export type MailTemplate =
+  | 'account-approved'
+  | 'account-banned'
+  | 'account-warning'
+  | 'app-limit-updated'
+  | 'app-shared-access'
+  | 'reset-password'
+  | 'verify-email';
+
+export interface MailJobPayload {
+  to: string;
+  template: MailTemplate;
+  data: Record<string, unknown>;
+}
+
+/** Plain-object subset of BullMQ `JobsOptions` (keeps this lib free of bullmq). */
+export interface QueueJobOptions {
+  attempts?: number;
+  backoff?: { type: 'exponential' | 'fixed'; delay: number };
+  removeOnComplete?: { count: number; age: number };
+  removeOnFail?: { count: number; age: number };
+}
+
+export interface QueueRegistration {
+  name: QueueName;
+  defaultJobOptions: QueueJobOptions;
+}

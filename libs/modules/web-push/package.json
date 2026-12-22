@@ -1,0 +1,23 @@
+{
+  "name": "@vibe-message/web-push",
+  "version": "0.0.1",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/config": "^4.0.4",
+    "@vibe-message/config": "*",
+    "@vibe-message/redis": "*",
+    "tslib": "^2.3.0",
+    "web-push": "^3.6.6"
+  }
+}
