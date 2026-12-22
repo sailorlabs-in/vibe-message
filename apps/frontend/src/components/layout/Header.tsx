@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import { useAuth } from '../../context/AuthContext';
-import { useSystem } from '../../context/SystemContext';
-import { ThemeSwitcher } from '../common/ThemeSwitcher';
+import { useAuth } from '@/context/AuthContext';
+import { useSystem } from '@/context/SystemContext';
+import { ThemeSwitcher } from '@/components/common/ThemeSwitcher';
 import {
   RiLogoutBoxLine,
   RiArrowDownSLine,
@@ -15,7 +15,7 @@ import {
   RiDashboardLine,
   RiArrowRightLine,
 } from '@remixicon/react';
-import { ConfirmModal } from '../common/ConfirmModal';
+import { ConfirmModal } from '@/components/common/ConfirmModal';
 
 const ORIGINAL_DOCS_URL = 'https://vibemessage.sailorlabs.in/docs';
 
@@ -49,7 +49,9 @@ export const Header: React.FC = () => {
   const toggleMenu = () => setIsMenuOpen(!isMenuOpen);
 
   const isActive = (path: string) => {
-    if (path === '/dashboard') return location.pathname === '/dashboard';
+    if (path === '/dashboard') {
+      return location.pathname === '/dashboard';
+    }
     return location.pathname === path || location.pathname.startsWith(path + '/');
   };
 

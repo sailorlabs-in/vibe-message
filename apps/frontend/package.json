@@ -1,22 +1,12 @@
 {
-  "name": "vibe-message-frontend",
+  "name": "@vibe-message/frontend",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview",
-    "lint": "eslint src --ext .ts,.tsx",
-    "lint:fix": "eslint src --ext .ts,.tsx --fix",
-    "format": "prettier --write \"src/**/*.{ts,tsx,css}\"",
-    "type-check": "tsc --noEmit"
-  },
-  "nx": {
-    "targets": {
-      "dev": {},
-      "build": {},
-      "preview": {}
-    }
+    "build": "tsc -p tsconfig.app.json --noEmit && vite build",
+    "preview": "vite preview"
   },
   "dependencies": {
     "@iconify-json/solar": "^1.2.15",

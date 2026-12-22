@@ -1,8 +1,8 @@
 import { combineReducers } from '@reduxjs/toolkit';
-import authReducer from './slices/authSlice';
-import appsReducer from './slices/appsSlice';
-import adminReducer from './slices/adminSlice';
-import dripReducer from './slices/dripSlice';
+import authReducer from '@/store/slices/authSlice';
+import appsReducer from '@/store/slices/appsSlice';
+import adminReducer from '@/store/slices/adminSlice';
+import dripReducer from '@/store/slices/dripSlice';
 
 const rootReducer = combineReducers({
   auth: authReducer,

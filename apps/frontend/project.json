@@ -1,0 +1,36 @@
+{
+  "name": "@vibe-message/frontend",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/frontend/src",
+  "projectType": "application",
+  "tags": ["type:app"],
+  "targets": {
+    "build": {
+      "dependsOn": ["^build"],
+      "executor": "nx:run-commands",
+      "outputs": ["{projectRoot}/dist"],
+      "options": {
+        "command": "tsc -p tsconfig.app.json --noEmit && npx cross-env NODE_ENV=production vite build",
+        "cwd": "apps/frontend"
+      }
+    },
+    "serve": {
+      "dependsOn": ["^build"],
+      "executor": "nx:run-commands",
+      "continuous": true,
+      "options": {
+        "command": "vite --port 3001",
+        "cwd": "apps/frontend"
+      }
+    },
+    "preview": {
+      "dependsOn": ["build"],
+      "executor": "nx:run-commands",
+      "continuous": true,
+      "options": {
+        "command": "vite preview --port 3001",
+        "cwd": "apps/frontend"
+      }
+    }
+  }
+}

@@ -32,7 +32,6 @@ export function decryptPayload<T = any>(
     }
     return JSON.parse(decryptedString) as T;
   } catch (error) {
-    // eslint-disable-next-line preserve-caught-error
     throw new Error('Invalid or corrupted encrypted payload');
   }
 }
@@ -41,7 +40,9 @@ export function decryptPayload<T = any>(
  * Checks if a payload string is formatted as CryptoJS AES ciphertext.
  */
 export function isPayloadEncrypted(payload: string): boolean {
-  if (!payload || typeof payload !== 'string') return false;
+  if (!payload || typeof payload !== 'string') {
+    return false;
+  }
   return payload.startsWith('U2FsdGVkX1');
 }
 
@@ -53,7 +54,9 @@ export function decryptNotificationPayload<T = any>(
   payloadOrCipher: string,
   secret: string = SYSTEM_ENCRYPTION_KEY
 ): T {
-  if (!payloadOrCipher) return {} as T;
+  if (!payloadOrCipher) {
+    return {} as T;
+  }
   if (isPayloadEncrypted(payloadOrCipher)) {
     try {
       const decrypted = decryptPayload<T>(payloadOrCipher, secret);

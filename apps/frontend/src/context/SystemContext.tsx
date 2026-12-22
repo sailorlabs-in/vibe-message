@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { systemService, PublicSystemSettings } from '../services/systemService';
+import type { PublicSystemSettings } from '@/utils/systemService';
+import { systemService } from '@/utils/systemService';
 
 interface SystemContextType {
   settings: PublicSystemSettings | null;
@@ -50,7 +51,9 @@ export const SystemProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     systemService
       .getPublicSettings()
       .then((data) => {
-        if (!mounted) return;
+        if (!mounted) {
+          return;
+        }
         setSettings(data);
         setIsSelfHosted(data.is_self_hosted);
         localStorage.setItem('is_self_hosted', String(data.is_self_hosted));
@@ -64,7 +67,9 @@ export const SystemProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         console.error('Failed to load public system settings:', err);
       })
       .finally(() => {
-        if (mounted) setLoading(false);
+        if (mounted) {
+          setLoading(false);
+        }
       });
 
     return () => {

@@ -1,9 +1,5 @@
 import { useEffect, useState } from 'react';
-
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL && import.meta.env.VITE_API_URL !== '/api'
-    ? import.meta.env.VITE_API_URL
-    : `${window.location.origin}/api`;
+import { API_BASE_URL } from '@/constants/config';
 
 export type HealthStatus = 'loading' | 'ok' | 'degraded' | 'error';
 

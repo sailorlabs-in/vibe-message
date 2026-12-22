@@ -1,6 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
-import ApiRequest from '../../services/ApiRequest';
-import { App, AppWithStats, AppMember } from '../../types';
+import ApiRequest from '@/utils/ApiRequest';
+import type { App, AppWithStats, AppMember } from '@/types';
 
 interface AppsState {
   apps: App[];
@@ -25,8 +25,12 @@ export const fetchApps = createAsyncThunk<App[], number | undefined, { rejectVal
     try {
       const url = userId ? `/apps?userId=${userId}` : '/apps';
       const response = await ApiRequest(url, 'get');
-      if (Array.isArray(response?.data)) return response.data;
-      if (Array.isArray(response)) return response;
+      if (Array.isArray(response?.data)) {
+        return response.data;
+      }
+      if (Array.isArray(response)) {
+        return response;
+      }
       return [];
     } catch (error: any) {
       return rejectWithValue(error.response?.data?.message || 'Failed to fetch apps');
