@@ -1,0 +1,42 @@
+import { Body, Controller, Get, Put, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import {
+  SystemService,
+  type UpdateSystemSettingsInput,
+} from '../../system/services/system.service';
+
+@ApiTags('System')
+@Controller('system')
+export class SystemController {
+  constructor(private readonly systemService: SystemService) {}
+
+  @Get('public-settings')
+  @ApiOperation({
+    summary: 'Get encrypted public system configurations for login/signup rendering',
+  })
+  async getPublicSettings() {
+    return { success: true, data: await this.systemService.getPublicSettings() };
+  }
+
+  @Get('settings')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Get global system settings (Super Admin & Admin)' })
+  async getSettings() {
+    return { success: true, data: await this.systemService.getSettings() };
+  }
+
+  @Put('settings')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('SUPER_ADMIN')
+  @ApiOperation({ summary: 'Update global system settings (Super Admin only)' })
+  async updateSettings(@Body() body: UpdateSystemSettingsInput) {
+    const data = await this.systemService.updateSettings(body ?? {});
+    return { success: true, message: 'System settings updated successfully', data };
+  }
+}
