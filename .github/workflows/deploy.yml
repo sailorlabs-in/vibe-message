@@ -19,14 +19,19 @@ jobs:
           echo "Copying .env files from host workspace to runner workspace..."
           
           # Create target directories if they don't exist
-          mkdir -p apps/server apps/frontend
+          mkdir -p apps/frontend
           
-          # Copy server environment configuration
-          if [ -f "/home/umangsailor/vibe-message/apps/server/.env" ]; then
-            cp /home/umangsailor/vibe-message/apps/server/.env ./apps/server/.env
-            echo "Copied server .env successfully."
+          # Copy the backend environment configuration (one root .env shared by
+          # the gateway and the worker; the legacy apps/server/.env still works)
+          HOST_ROOT="/home/umangsailor/vibe-message"
+          if [ -f "$HOST_ROOT/.env" ]; then
+            cp "$HOST_ROOT/.env" ./.env
+            echo "Copied root .env successfully."
+          elif [ -f "$HOST_ROOT/apps/server/.env" ]; then
+            cp "$HOST_ROOT/apps/server/.env" ./.env
+            echo "Copied legacy apps/server/.env to the root .env."
           else
-            echo "Warning: Host server .env not found."
+            echo "Warning: Host backend .env not found."
           fi
           
           # Copy frontend environment configuration
@@ -39,14 +44,14 @@ jobs:
 
           echo "Exporting host .env variables to GITHUB_ENV..."
           
-          # Export server envs
-          if [ -f "./apps/server/.env" ]; then
+          # Export backend envs
+          if [ -f "./.env" ]; then
             while IFS= read -r line || [ -n "$line" ]; do
               if [[ "$line" =~ ^[A-Za-z0-9_]+= ]]; then
                 echo "$line" | tr -d '\r' >> "$GITHUB_ENV"
               fi
-            done < "./apps/server/.env"
-            echo "Exported server environment variables."
+            done < "./.env"
+            echo "Exported backend environment variables."
           fi
           
           # Export frontend envs
@@ -81,6 +86,7 @@ jobs:
             echo "No previous commit context available. Rebuilding and deploying all components..."
             ./update-component.sh frontend
             ./update-component.sh backend
+            ./update-component.sh worker
             ./update-component.sh demo
             exit 0
           fi
@@ -92,16 +98,24 @@ jobs:
           
           UPDATE_FRONTEND=false
           UPDATE_BACKEND=false
+          UPDATE_WORKER=false
           UPDATE_DEMO=false
           
-          # Check which apps or shared libraries or root files changed
-          if echo "$CHANGED_FILES" | grep -qE '^(apps/frontend/|libs/sdk/|package\.json|package-lock\.json|update-component\.sh|deploy-vibe\.sh)'; then
+          # Check which apps or shared libraries or root files changed.
+          # Workspace-wide inputs (lockfile, Nx/TS config, scripts) rebuild every image.
+          SHARED='package\.json|package-lock\.json|nx\.json|tsconfig\.base\.json|\.dockerignore|update-component\.sh|deploy-vibe\.sh'
+          if echo "$CHANGED_FILES" | grep -qE "^(apps/frontend/|libs/sdk/|$SHARED)"; then
             UPDATE_FRONTEND=true
           fi
-          if echo "$CHANGED_FILES" | grep -qE '^(apps/server/|libs/sdk/|package\.json|package-lock\.json|update-component\.sh|deploy-vibe\.sh)'; then
+          # The gateway image also bundles the frontend build (self-hosted static serving)
+          # and every backend lib (common, config, logger, shared-constants, modules/*, persistence/*).
+          if echo "$CHANGED_FILES" | grep -qE "^(apps/gateway/|apps/frontend/|libs/|k8s/backend-|$SHARED)"; then
             UPDATE_BACKEND=true
           fi
-          if echo "$CHANGED_FILES" | grep -qE '^(apps/notification-demo/|libs/sdk/|package\.json|package-lock\.json|update-component\.sh|deploy-vibe\.sh)'; then
+          if echo "$CHANGED_FILES" | grep -qE "^(apps/worker-service/|libs/|k8s/worker-|k8s/backend-(secret|configmap)|$SHARED)"; then
+            UPDATE_WORKER=true
+          fi
+          if echo "$CHANGED_FILES" | grep -qE "^(apps/notification-demo/|libs/sdk/|$SHARED)"; then
             UPDATE_DEMO=true
           fi
           
@@ -113,6 +127,11 @@ jobs:
           if [ "$UPDATE_BACKEND" = true ]; then
             echo "Updating Backend..."
             ./update-component.sh backend
+          fi
+          
+          if [ "$UPDATE_WORKER" = true ]; then
+            echo "Updating Worker..."
+            ./update-component.sh worker
           fi
           
           if [ "$UPDATE_DEMO" = true ]; then

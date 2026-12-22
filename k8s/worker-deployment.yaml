@@ -1,0 +1,55 @@
+# @vibe-message/worker-service (BullMQ consumers: push delivery, scheduler,
+# HTTP cron, mail). Image built from apps/worker-service/Dockerfile.
+# Reuses the gateway's backend-secret / backend-config: both services need
+# the same DB, Redis, VAPID, SMTP and crypto settings.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: message-app
+  labels:
+    app: worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      containers:
+        - name: worker
+          image: local/worker:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3201
+              name: http
+          envFrom:
+            - secretRef:
+                name: backend-secret
+            - configMapRef:
+                name: backend-config
+          env:
+            - name: WORKER_PORT
+              value: "3201"
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
