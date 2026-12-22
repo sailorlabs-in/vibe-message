@@ -3,20 +3,24 @@
 import { useState, useEffect, useCallback } from 'react';
 import { initNotificationClient, initServerClient } from 'vibe-message';
 import toast, { Toaster } from 'react-hot-toast';
-import { SolarIcon } from '../lib/solarIcons';
+import { SolarIcon } from '@/lib/solarIcons';
 
 const STORAGE_KEY = 'fcm-demo-config';
 
 const generateUserId = () => `user-${Math.random().toString(36).substring(2, 9)}`;
 
 const loadConfig = () => {
-  if (typeof window === 'undefined') return null;
+  if (typeof window === 'undefined') {
+    return null;
+  }
   const stored = localStorage.getItem(STORAGE_KEY);
   return stored ? JSON.parse(stored) : null;
 };
 
 const saveConfigToStorage = (config: any) => {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined') {
+    return;
+  }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
 };
 
