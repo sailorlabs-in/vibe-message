@@ -91,6 +91,12 @@
       "skillPath": "skills/improve-animations/SKILL.md",
       "computedHash": "197db8a2e4a2f009ad5aeef57fb9aafbec83f9023bfff269a4bf5ede1106584a"
     },
+    "jest": {
+      "source": "Mindrally/skills",
+      "sourceType": "github",
+      "skillPath": "jest/SKILL.md",
+      "computedHash": "87a2a312de276d28f481ad9afb58e606238f146b10418bb583d353b57bd218b2"
+    },
     "mobile-native": {
       "source": "emilkowalski/skills",
       "sourceType": "github",
