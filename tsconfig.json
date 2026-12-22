@@ -1,0 +1,37 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compileOnSave": false,
+  "files": [],
+  "references": [
+    {
+      "path": "./apps/gateway"
+    },
+    {
+      "path": "./apps/worker-service"
+    },
+    {
+      "path": "./libs/persistence/database"
+    },
+    {
+      "path": "./libs/config"
+    },
+    {
+      "path": "./libs/logger"
+    },
+    {
+      "path": "./libs/modules/redis"
+    },
+    {
+      "path": "./libs/modules/queues"
+    },
+    {
+      "path": "./libs/modules/web-push"
+    },
+    {
+      "path": "./libs/common"
+    },
+    {
+      "path": "./libs/shared-constants"
+    }
+  ]
+}
