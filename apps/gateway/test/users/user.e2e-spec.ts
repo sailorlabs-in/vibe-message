@@ -1,38 +1,37 @@
 import request from 'supertest';
-import { INestApplication } from '@nestjs/common';
-import { getTestApp, closeTestApp } from './test-app';
-import { config } from '../src/config/env';
+import { createTestApp, type TestApp } from '../utils/test-app';
+import { superAdmin } from '../utils/users';
 
 describe('User & Enterprise License APIs (E2E)', () => {
-  let app: INestApplication;
+  let t: TestApp;
   let token: string;
   let userId: number;
   let enterpriseKey: string;
 
   beforeAll(async () => {
-    app = await getTestApp();
+    t = await createTestApp();
 
-    const loginRes = await request(app.getHttpServer()).post('/api/auth/login').send({
-      email: config.superAdmin.email,
-      password: config.superAdmin.password,
+    const loginRes = await request(t.server).post('/api/auth/login').send({
+      email: superAdmin().email,
+      password: superAdmin().password,
     });
     token = loginRes.body.data.token;
     userId = loginRes.body.data.user.id;
   });
 
   afterAll(async () => {
-    await closeTestApp();
+    await t.close();
   });
 
   it('GET /api/user/verify-license - should return invalid for missing licenseKey', async () => {
-    const res = await request(app.getHttpServer()).get('/api/user/verify-license');
+    const res = await request(t.server).get('/api/user/verify-license');
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.valid).toBe(false);
   });
 
   it('GET /api/user/verify-license - should return invalid for non-existent license key', async () => {
-    const res = await request(app.getHttpServer()).get(
+    const res = await request(t.server).get(
       '/api/user/verify-license?licenseKey=non_existent_key_123'
     );
     expect(res.status).toBe(200);
@@ -41,7 +40,7 @@ describe('User & Enterprise License APIs (E2E)', () => {
   });
 
   it('POST /api/user/enterprise-key/request - should request an enterprise license key', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .post('/api/user/enterprise-key/request')
       .set('Authorization', `Bearer ${token}`);
 
@@ -52,7 +51,7 @@ describe('User & Enterprise License APIs (E2E)', () => {
 
   it('Admin generates enterprise key and user verifies it', async () => {
     // Generate key for user via admin endpoint
-    const genRes = await request(app.getHttpServer())
+    const genRes = await request(t.server)
       .post(`/api/admin/users/${userId}/enterprise-key`)
       .set('Authorization', `Bearer ${token}`);
 
@@ -63,17 +62,17 @@ describe('User & Enterprise License APIs (E2E)', () => {
     enterpriseKey = genRes.body.data.enterprise_key;
 
     // Verify license
-    const verifyRes = await request(app.getHttpServer()).get(
+    const verifyRes = await request(t.server).get(
       `/api/user/verify-license?licenseKey=${enterpriseKey}`
     );
     expect(verifyRes.status).toBe(200);
     expect(verifyRes.body.success).toBe(true);
     expect(verifyRes.body.data.valid).toBe(true);
-    expect(verifyRes.body.data.ownerEmail).toBe(config.superAdmin.email);
+    expect(verifyRes.body.data.ownerEmail).toBe(superAdmin().email);
   });
 
   it('POST /api/user/enterprise-key/shuffle - should regenerate enterprise key', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .post('/api/user/enterprise-key/shuffle')
       .set('Authorization', `Bearer ${token}`);
 

@@ -1,29 +1,28 @@
 import request from 'supertest';
-import { INestApplication } from '@nestjs/common';
-import { getTestApp, closeTestApp } from './test-app';
-import { config } from '../src/config/env';
+import { createTestApp, type TestApp } from '../utils/test-app';
+import { superAdmin } from '../utils/users';
 
 describe('App Management APIs (E2E)', () => {
-  let app: INestApplication;
+  let t: TestApp;
   let token: string;
   let createdAppId: string;
 
   beforeAll(async () => {
-    app = await getTestApp();
+    t = await createTestApp();
 
-    const loginRes = await request(app.getHttpServer()).post('/api/auth/login').send({
-      email: config.superAdmin.email,
-      password: config.superAdmin.password,
+    const loginRes = await request(t.server).post('/api/auth/login').send({
+      email: superAdmin().email,
+      password: superAdmin().password,
     });
     token = loginRes.body.data.token;
   });
 
   afterAll(async () => {
-    await closeTestApp();
+    await t.close();
   });
 
   it('POST /api/apps - should create a new application', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .post('/api/apps')
       .set('Authorization', `Bearer ${token}`)
       .send({
@@ -41,9 +40,7 @@ describe('App Management APIs (E2E)', () => {
   });
 
   it('GET /api/apps - should list all apps owned by user', async () => {
-    const res = await request(app.getHttpServer())
-      .get('/api/apps')
-      .set('Authorization', `Bearer ${token}`);
+    const res = await request(t.server).get('/api/apps').set('Authorization', `Bearer ${token}`);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -52,7 +49,7 @@ describe('App Management APIs (E2E)', () => {
   });
 
   it('GET /api/apps/:id - should get single app details', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .get(`/api/apps/${createdAppId}`)
       .set('Authorization', `Bearer ${token}`);
 
@@ -63,7 +60,7 @@ describe('App Management APIs (E2E)', () => {
   });
 
   it('PATCH /api/apps/:id - should update app details', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .patch(`/api/apps/${createdAppId}`)
       .set('Authorization', `Bearer ${token}`)
       .send({
@@ -77,7 +74,7 @@ describe('App Management APIs (E2E)', () => {
   });
 
   it('POST /api/apps/:id/rotate-secret - should rotate credentials', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .post(`/api/apps/${createdAppId}/rotate-secret`)
       .set('Authorization', `Bearer ${token}`);
 
@@ -91,7 +88,7 @@ describe('App Management APIs (E2E)', () => {
     const memberEmail = `member_${randomSuffix}@example.com`;
 
     // Sign up a user first
-    await request(app.getHttpServer())
+    await request(t.server)
       .post('/api/auth/signup')
       .send({
         name: `Member ${randomSuffix}`,
@@ -99,7 +96,7 @@ describe('App Management APIs (E2E)', () => {
         password: 'Password@123',
       });
 
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .post(`/api/apps/${createdAppId}/members`)
       .set('Authorization', `Bearer ${token}`)
       .send({
@@ -112,7 +109,7 @@ describe('App Management APIs (E2E)', () => {
   });
 
   it('GET /api/apps/:id/members - should list members', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .get(`/api/apps/${createdAppId}/members`)
       .set('Authorization', `Bearer ${token}`);
 
@@ -122,7 +119,7 @@ describe('App Management APIs (E2E)', () => {
   });
 
   it('DELETE /api/apps/:id - should delete app', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .delete(`/api/apps/${createdAppId}`)
       .set('Authorization', `Bearer ${token}`);
 

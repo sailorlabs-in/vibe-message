@@ -1,29 +1,28 @@
 import request from 'supertest';
-import { INestApplication } from '@nestjs/common';
-import { getTestApp, closeTestApp } from './test-app';
-import { config } from '../src/config/env';
-import { decryptPayload, SYSTEM_ENCRYPTION_KEY } from '../src/utils/crypto';
+import { createTestApp, type TestApp } from '../utils/test-app';
+import { superAdmin } from '../utils/users';
+import { decryptPayload, SYSTEM_ENCRYPTION_KEY } from '@vibe-message/common';
 
 describe('System APIs (E2E)', () => {
-  let app: INestApplication;
+  let t: TestApp;
   let superAdminToken: string;
 
   beforeAll(async () => {
-    app = await getTestApp();
+    t = await createTestApp();
 
-    const loginRes = await request(app.getHttpServer()).post('/api/auth/login').send({
-      email: config.superAdmin.email,
-      password: config.superAdmin.password,
+    const loginRes = await request(t.server).post('/api/auth/login').send({
+      email: superAdmin().email,
+      password: superAdmin().password,
     });
     superAdminToken = loginRes.body.data.token;
   });
 
   afterAll(async () => {
-    await closeTestApp();
+    await t.close();
   });
 
   it('GET /api/system/public-settings - should return encrypted payload that decrypts correctly', async () => {
-    const res = await request(app.getHttpServer()).get('/api/system/public-settings');
+    const res = await request(t.server).get('/api/system/public-settings');
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(typeof res.body.data).toBe('string');
@@ -35,7 +34,7 @@ describe('System APIs (E2E)', () => {
   });
 
   it('GET /api/system/settings - should return full system settings for Super Admin', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .get('/api/system/settings')
       .set('Authorization', `Bearer ${superAdminToken}`);
 
@@ -45,7 +44,7 @@ describe('System APIs (E2E)', () => {
   });
 
   it('PUT /api/system/settings - should update global system settings', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .put('/api/system/settings')
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({
@@ -58,4 +57,3 @@ describe('System APIs (E2E)', () => {
     expect(res.body.data.default_retention_days).toBe(30);
   });
 });
-

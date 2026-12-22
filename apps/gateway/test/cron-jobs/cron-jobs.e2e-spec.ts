@@ -1,29 +1,28 @@
 import request from 'supertest';
-import { INestApplication } from '@nestjs/common';
-import { getTestApp, closeTestApp } from './test-app';
-import { config } from '../src/config/env';
+import { createTestApp, type TestApp } from '../utils/test-app';
+import { superAdmin } from '../utils/users';
 
 describe('HTTP Cron Jobs APIs (E2E)', () => {
-  let app: INestApplication;
+  let t: TestApp;
   let token: string;
   let cronJobId: number;
 
   beforeAll(async () => {
-    app = await getTestApp();
+    t = await createTestApp();
 
-    const loginRes = await request(app.getHttpServer()).post('/api/auth/login').send({
-      email: config.superAdmin.email,
-      password: config.superAdmin.password,
+    const loginRes = await request(t.server).post('/api/auth/login').send({
+      email: superAdmin().email,
+      password: superAdmin().password,
     });
     token = loginRes.body.data.token;
   });
 
   afterAll(async () => {
-    await closeTestApp();
+    await t.close();
   });
 
   it('POST /api/cron-jobs - should create a new HTTP cron job', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .post('/api/cron-jobs')
       .set('Authorization', `Bearer ${token}`)
       .send({
@@ -42,7 +41,7 @@ describe('HTTP Cron Jobs APIs (E2E)', () => {
   });
 
   it('GET /api/cron-jobs - should list cron jobs', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .get('/api/cron-jobs')
       .set('Authorization', `Bearer ${token}`);
 
@@ -53,7 +52,7 @@ describe('HTTP Cron Jobs APIs (E2E)', () => {
   });
 
   it('GET /api/cron-jobs/:id - should get single cron job', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .get(`/api/cron-jobs/${cronJobId}`)
       .set('Authorization', `Bearer ${token}`);
 
@@ -63,7 +62,7 @@ describe('HTTP Cron Jobs APIs (E2E)', () => {
   });
 
   it('PATCH /api/cron-jobs/:id - should update cron job', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .patch(`/api/cron-jobs/${cronJobId}`)
       .set('Authorization', `Bearer ${token}`)
       .send({
@@ -78,7 +77,7 @@ describe('HTTP Cron Jobs APIs (E2E)', () => {
   });
 
   it('PATCH /api/cron-jobs/:id/toggle - should toggle cron job state', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .patch(`/api/cron-jobs/${cronJobId}/toggle`)
       .set('Authorization', `Bearer ${token}`);
 
@@ -88,7 +87,7 @@ describe('HTTP Cron Jobs APIs (E2E)', () => {
   });
 
   it('GET /api/cron-jobs/:id/logs - should get execution logs', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .get(`/api/cron-jobs/${cronJobId}/logs`)
       .set('Authorization', `Bearer ${token}`);
 
@@ -98,7 +97,7 @@ describe('HTTP Cron Jobs APIs (E2E)', () => {
   });
 
   it('DELETE /api/cron-jobs/:id - should delete cron job', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .delete(`/api/cron-jobs/${cronJobId}`)
       .set('Authorization', `Bearer ${token}`);
 

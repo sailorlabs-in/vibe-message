@@ -1,25 +1,24 @@
 import request from 'supertest';
-import { INestApplication } from '@nestjs/common';
-import { getTestApp, closeTestApp } from './test-app';
-import { config } from '../src/config/env';
-import { encryptPayload } from '../src/utils/crypto';
+import { createTestApp, type TestApp } from '../utils/test-app';
+import { superAdmin } from '../utils/users';
+import { encryptPayload } from '@vibe-message/common';
 
 describe('External Push SDK API /push/send (E2E)', () => {
-  let app: INestApplication;
+  let t: TestApp;
   let token: string;
   let publicAppId: string;
   let secretKey: string;
 
   beforeAll(async () => {
-    app = await getTestApp();
+    t = await createTestApp();
 
-    const loginRes = await request(app.getHttpServer()).post('/api/auth/login').send({
-      email: config.superAdmin.email,
-      password: config.superAdmin.password,
+    const loginRes = await request(t.server).post('/api/auth/login').send({
+      email: superAdmin().email,
+      password: superAdmin().password,
     });
     token = loginRes.body.data.token;
 
-    const appRes = await request(app.getHttpServer())
+    const appRes = await request(t.server)
       .post('/api/apps')
       .set('Authorization', `Bearer ${token}`)
       .send({
@@ -32,11 +31,11 @@ describe('External Push SDK API /push/send (E2E)', () => {
   });
 
   afterAll(async () => {
-    await closeTestApp();
+    await t.close();
   });
 
   it('POST /api/push/send - should fail with bad payload encryption', async () => {
-    const res = await request(app.getHttpServer()).post('/api/push/send').send({
+    const res = await request(t.server).post('/api/push/send').send({
       appId: publicAppId,
       payload: 'invalid-unencrypted-junk',
     });
@@ -58,7 +57,7 @@ describe('External Push SDK API /push/send (E2E)', () => {
 
     const encryptedPayload = encryptPayload(unencryptedData, secretKey);
 
-    const res = await request(app.getHttpServer()).post('/api/push/send').send({
+    const res = await request(t.server).post('/api/push/send').send({
       appId: publicAppId,
       payload: encryptedPayload,
     });

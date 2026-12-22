@@ -1,20 +1,19 @@
 import request from 'supertest';
-import { INestApplication } from '@nestjs/common';
-import { getTestApp, closeTestApp } from './test-app';
+import { createTestApp, type TestApp } from '../utils/test-app';
 
 describe('Health APIs (E2E)', () => {
-  let app: INestApplication;
+  let t: TestApp;
 
   beforeAll(async () => {
-    app = await getTestApp();
+    t = await createTestApp();
   });
 
   afterAll(async () => {
-    await closeTestApp();
+    await t.close();
   });
 
   it('GET /api/health - should return status ok with database, redis, and queue diagnostic checks', async () => {
-    const res = await request(app.getHttpServer()).get('/api/health');
+    const res = await request(t.server).get('/api/health');
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data).toBeDefined();

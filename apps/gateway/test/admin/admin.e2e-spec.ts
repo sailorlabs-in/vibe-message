@@ -1,25 +1,24 @@
 import request from 'supertest';
-import { INestApplication } from '@nestjs/common';
-import { getTestApp, closeTestApp } from './test-app';
-import { config } from '../src/config/env';
+import { createTestApp, type TestApp } from '../utils/test-app';
+import { superAdmin } from '../utils/users';
 
 describe('Admin Management APIs (E2E)', () => {
-  let app: INestApplication;
+  let t: TestApp;
   let superAdminToken: string;
   let testUserId: number;
 
   beforeAll(async () => {
-    app = await getTestApp();
+    t = await createTestApp();
 
-    const loginRes = await request(app.getHttpServer()).post('/api/auth/login').send({
-      email: config.superAdmin.email,
-      password: config.superAdmin.password,
+    const loginRes = await request(t.server).post('/api/auth/login').send({
+      email: superAdmin().email,
+      password: superAdmin().password,
     });
     superAdminToken = loginRes.body.data.token;
 
     // Create a user to manage
     const random = Math.floor(Math.random() * 100000);
-    const regRes = await request(app.getHttpServer())
+    const regRes = await request(t.server)
       .post('/api/auth/signup')
       .send({
         name: `Manageable User ${random}`,
@@ -30,11 +29,11 @@ describe('Admin Management APIs (E2E)', () => {
   });
 
   afterAll(async () => {
-    await closeTestApp();
+    await t.close();
   });
 
   it('GET /api/admin/users - should return list of registered users for Super Admin', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .get('/api/admin/users')
       .set('Authorization', `Bearer ${superAdminToken}`);
 
@@ -45,7 +44,7 @@ describe('Admin Management APIs (E2E)', () => {
   });
 
   it('GET /api/admin/notifications - should return decrypted system alerts for admin', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .get('/api/admin/notifications')
       .set('Authorization', `Bearer ${superAdminToken}`);
 
@@ -55,7 +54,7 @@ describe('Admin Management APIs (E2E)', () => {
   });
 
   it('PATCH /api/admin/users/:id/status - should approve pending user', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .patch(`/api/admin/users/${testUserId}/status`)
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({ status: 'APPROVED' });
@@ -66,7 +65,7 @@ describe('Admin Management APIs (E2E)', () => {
   });
 
   it('PATCH /api/admin/users/:id/app-limit - should update user app limit', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .patch(`/api/admin/users/${testUserId}/app-limit`)
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({ appLimit: 10 });
@@ -77,7 +76,7 @@ describe('Admin Management APIs (E2E)', () => {
   });
 
   it('PATCH /api/admin/users/:id/cron-job-limit - should update user cron job limit', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .patch(`/api/admin/users/${testUserId}/cron-job-limit`)
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({ cronJobLimit: 15 });
@@ -88,7 +87,7 @@ describe('Admin Management APIs (E2E)', () => {
   });
 
   it('POST /api/admin/users/:id/warn - should issue an administrative warning', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .post(`/api/admin/users/${testUserId}/warn`)
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({ message: 'E2E Test warning from SuperAdmin' });
@@ -99,7 +98,7 @@ describe('Admin Management APIs (E2E)', () => {
   });
 
   it('POST /api/admin/users/:id/enterprise-key - should generate enterprise license key', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .post(`/api/admin/users/${testUserId}/enterprise-key`)
       .set('Authorization', `Bearer ${superAdminToken}`);
 
@@ -109,7 +108,7 @@ describe('Admin Management APIs (E2E)', () => {
   });
 
   it('DELETE /api/admin/users/:id/enterprise-key - should revoke enterprise license key', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .delete(`/api/admin/users/${testUserId}/enterprise-key`)
       .set('Authorization', `Bearer ${superAdminToken}`);
 

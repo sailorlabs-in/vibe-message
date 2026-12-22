@@ -1,11 +1,10 @@
 import request from 'supertest';
-import { INestApplication } from '@nestjs/common';
-import { getTestApp, closeTestApp } from './test-app';
-import { config } from '../src/config/env';
-import { encryptPayload } from '../src/utils/crypto';
+import { createTestApp, type TestApp } from '../utils/test-app';
+import { superAdmin } from '../utils/users';
+import { encryptPayload } from '@vibe-message/common';
 
 describe('SDK & Device Subscriber APIs (E2E)', () => {
-  let app: INestApplication;
+  let t: TestApp;
   let token: string;
   let publicAppId: string;
   let publicKey: string;
@@ -19,16 +18,16 @@ describe('SDK & Device Subscriber APIs (E2E)', () => {
   };
 
   beforeAll(async () => {
-    app = await getTestApp();
+    t = await createTestApp();
 
-    const loginRes = await request(app.getHttpServer()).post('/api/auth/login').send({
-      email: config.superAdmin.email,
-      password: config.superAdmin.password,
+    const loginRes = await request(t.server).post('/api/auth/login').send({
+      email: superAdmin().email,
+      password: superAdmin().password,
     });
     token = loginRes.body.data.token;
 
     // Create an app for SDK tests
-    const appRes = await request(app.getHttpServer())
+    const appRes = await request(t.server)
       .post('/api/apps')
       .set('Authorization', `Bearer ${token}`)
       .send({
@@ -40,11 +39,11 @@ describe('SDK & Device Subscriber APIs (E2E)', () => {
   });
 
   afterAll(async () => {
-    await closeTestApp();
+    await t.close();
   });
 
   it('GET /api/sdk/vapid-public-key - should return public VAPID key', async () => {
-    const res = await request(app.getHttpServer()).get('/api/sdk/vapid-public-key');
+    const res = await request(t.server).get('/api/sdk/vapid-public-key');
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.publicKey).toBeDefined();
@@ -59,7 +58,7 @@ describe('SDK & Device Subscriber APIs (E2E)', () => {
     };
     const encryptedPayload = encryptPayload(payloadData, publicKey);
 
-    const res = await request(app.getHttpServer()).post('/api/sdk/register-device').send({
+    const res = await request(t.server).post('/api/sdk/register-device').send({
       appId: publicAppId,
       payload: encryptedPayload,
     });
@@ -70,7 +69,7 @@ describe('SDK & Device Subscriber APIs (E2E)', () => {
   });
 
   it('GET /api/apps/:id/subscribers - should list registered devices for app', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .get(`/api/apps/${publicAppId}/subscribers`)
       .set('Authorization', `Bearer ${token}`);
 
@@ -81,7 +80,7 @@ describe('SDK & Device Subscriber APIs (E2E)', () => {
   });
 
   it('POST /api/sdk/track - should track push delivery / interaction', async () => {
-    const res = await request(app.getHttpServer()).post('/api/sdk/track').send({
+    const res = await request(t.server).post('/api/sdk/track').send({
       logId: 1,
       status: 'DELIVERED',
     });
@@ -97,7 +96,7 @@ describe('SDK & Device Subscriber APIs (E2E)', () => {
     };
     const encryptedPayload = encryptPayload(payloadData, publicKey);
 
-    const res = await request(app.getHttpServer()).post('/api/sdk/unregister-device').send({
+    const res = await request(t.server).post('/api/sdk/unregister-device').send({
       appId: publicAppId,
       payload: encryptedPayload,
     });

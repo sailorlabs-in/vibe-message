@@ -1,13 +1,12 @@
 import request from 'supertest';
-import { INestApplication } from '@nestjs/common';
-import { getTestApp, closeTestApp } from './test-app';
-import { config } from '../src/config/env';
-import { DataSource } from 'typeorm';
-import { Notification } from '../src/modules/push/notification.entity';
-import { isPayloadEncrypted, decryptPayload, SYSTEM_ENCRYPTION_KEY } from '../src/utils/crypto';
+import { PushJobs, QueueNames } from '@vibe-message/queues';
+import { createTestApp, type TestApp } from '../utils/test-app';
+import { superAdmin } from '../utils/users';
+import { Notification } from '@vibe-message/database';
+import { isPayloadEncrypted, decryptPayload, SYSTEM_ENCRYPTION_KEY } from '@vibe-message/common';
 
 describe('Push & Payload Confidentiality Encryption APIs (E2E)', () => {
-  let app: INestApplication;
+  let t: TestApp;
   let token: string;
   let publicAppId: string;
   let notificationId: number;
@@ -19,16 +18,16 @@ describe('Push & Payload Confidentiality Encryption APIs (E2E)', () => {
   };
 
   beforeAll(async () => {
-    app = await getTestApp();
+    t = await createTestApp();
 
-    const loginRes = await request(app.getHttpServer()).post('/api/auth/login').send({
-      email: config.superAdmin.email,
-      password: config.superAdmin.password,
+    const loginRes = await request(t.server).post('/api/auth/login').send({
+      email: superAdmin().email,
+      password: superAdmin().password,
     });
     token = loginRes.body.data.token;
 
     // Create an app for testing push
-    const appRes = await request(app.getHttpServer())
+    const appRes = await request(t.server)
       .post('/api/apps')
       .set('Authorization', `Bearer ${token}`)
       .send({
@@ -39,11 +38,11 @@ describe('Push & Payload Confidentiality Encryption APIs (E2E)', () => {
   });
 
   afterAll(async () => {
-    await closeTestApp();
+    await t.close();
   });
 
   it('POST /api/apps/:id/push - should send notification and store encrypted payload in DB', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .post(`/api/apps/${publicAppId}/push`)
       .set('Authorization', `Bearer ${token}`)
       .send({
@@ -56,28 +55,31 @@ describe('Push & Payload Confidentiality Encryption APIs (E2E)', () => {
 
     notificationId = res.body.data.notificationId;
 
+    // Delivery is the worker's job: the gateway only enqueues it.
+    const jobs = await t.jobs(QueueNames.PUSH, PushJobs.DELIVER);
+    expect(jobs.some((job) => job.data.notificationId === notificationId)).toBe(true);
+
     // VERIFY DIRECT DATABASE CONFIDENTIALITY:
     // Inspect the PostgreSQL record directly in the test database
-    const dataSource = app.get(DataSource);
-    const notificationRepo = dataSource.getRepository(Notification);
+    const notificationRepo = t.dataSource.getRepository(Notification);
     const dbRecord = await notificationRepo.findOne({ where: { id: notificationId } });
 
     expect(dbRecord).toBeDefined();
     // 1. Must be stored in ciphertext format, not plain JSON
-    expect(isPayloadEncrypted(dbRecord!.payload_json)).toBe(true);
-    expect(dbRecord!.payload_json.startsWith('U2FsdGVkX1')).toBe(true);
+    expect(isPayloadEncrypted(dbRecord?.payload_json ?? '')).toBe(true);
+    expect((dbRecord?.payload_json ?? '').startsWith('U2FsdGVkX1')).toBe(true);
     // 2. Raw JSON string must NOT be present in plaintext
-    expect(dbRecord!.payload_json.includes('Top Secret Alert')).toBe(false);
+    expect((dbRecord?.payload_json ?? '').includes('Top Secret Alert')).toBe(false);
 
     // 3. Decrypting with SYSTEM_ENCRYPTION_KEY must restore the original payload
-    const decryptedFromDb = decryptPayload(dbRecord!.payload_json, SYSTEM_ENCRYPTION_KEY);
+    const decryptedFromDb = decryptPayload(dbRecord?.payload_json ?? '', SYSTEM_ENCRYPTION_KEY);
     expect(decryptedFromDb.title).toBe(testPayload.title);
     expect(decryptedFromDb.body).toBe(testPayload.body);
     expect(decryptedFromDb.data.customField).toBe(testPayload.data.customField);
   });
 
   it('GET /api/apps/:id/notifications - should return notifications with encrypted payload_json', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .get(`/api/apps/${publicAppId}/notifications`)
       .set('Authorization', `Bearer ${token}`);
 
@@ -92,7 +94,7 @@ describe('Push & Payload Confidentiality Encryption APIs (E2E)', () => {
   });
 
   it('GET /api/apps/:id/notifications/:notificationId/preview-payload - should decrypt and preview payload securely', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .get(`/api/apps/${publicAppId}/notifications/${notificationId}/preview-payload`)
       .set('Authorization', `Bearer ${token}`);
 
@@ -109,7 +111,7 @@ describe('Push & Payload Confidentiality Encryption APIs (E2E)', () => {
   });
 
   it('GET /api/apps/:id/notifications/:notificationId/logs - should get delivery logs', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .get(`/api/apps/${publicAppId}/notifications/${notificationId}/logs`)
       .set('Authorization', `Bearer ${token}`);
 
@@ -119,7 +121,7 @@ describe('Push & Payload Confidentiality Encryption APIs (E2E)', () => {
   });
 
   it('DELETE /api/apps/:id/notifications/:notificationId - should delete notification', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .delete(`/api/apps/${publicAppId}/notifications/${notificationId}`)
       .set('Authorization', `Bearer ${token}`);
 

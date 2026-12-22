@@ -1,22 +1,21 @@
 import request from 'supertest';
-import { INestApplication } from '@nestjs/common';
-import { getTestApp, closeTestApp } from './test-app';
-import { config } from '../src/config/env';
+import { createTestApp, type TestApp } from '../utils/test-app';
+import { superAdmin } from '../utils/users';
 
 describe('Auth APIs (E2E)', () => {
-  let app: INestApplication;
+  let t: TestApp;
   let superAdminToken: string;
 
   beforeAll(async () => {
-    app = await getTestApp();
+    t = await createTestApp();
   });
 
   afterAll(async () => {
-    await closeTestApp();
+    await t.close();
   });
 
   it('POST /api/auth/login - should fail with wrong credentials', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .post('/api/auth/login')
       .send({ email: 'nonexistent@example.com', password: 'wrongpassword' });
 
@@ -24,9 +23,9 @@ describe('Auth APIs (E2E)', () => {
   });
 
   it('POST /api/auth/login - should successfully log in Super Admin', async () => {
-    const res = await request(app.getHttpServer()).post('/api/auth/login').send({
-      email: config.superAdmin.email,
-      password: config.superAdmin.password,
+    const res = await request(t.server).post('/api/auth/login').send({
+      email: superAdmin().email,
+      password: superAdmin().password,
     });
 
     expect([200, 201]).toContain(res.status);
@@ -38,23 +37,23 @@ describe('Auth APIs (E2E)', () => {
   });
 
   it('GET /api/auth/me - should fail without auth token', async () => {
-    const res = await request(app.getHttpServer()).get('/api/auth/me');
+    const res = await request(t.server).get('/api/auth/me');
     expect(res.status).toBe(401);
   });
 
   it('GET /api/auth/me - should return profile for authenticated user', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .get('/api/auth/me')
       .set('Authorization', `Bearer ${superAdminToken}`);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(res.body.data.email).toBe(config.superAdmin.email);
+    expect(res.body.data.email).toBe(superAdmin().email);
   });
 
   it('POST /api/auth/signup - should create a new user with PENDING status', async () => {
     const randomSuffix = Math.floor(Math.random() * 100000);
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .post('/api/auth/signup')
       .send({
         name: `Test User ${randomSuffix}`,
@@ -68,12 +67,12 @@ describe('Auth APIs (E2E)', () => {
   });
 
   it('PATCH /api/auth/profile - should update profile name', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .patch('/api/auth/profile')
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({
         name: 'Super Administrator Updated',
-        email: config.superAdmin.email,
+        email: superAdmin().email,
       });
 
     expect(res.status).toBe(200);
@@ -82,9 +81,9 @@ describe('Auth APIs (E2E)', () => {
   });
 
   it('POST /api/auth/forgot-password - should handle reset password request', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await request(t.server)
       .post('/api/auth/forgot-password')
-      .send({ email: config.superAdmin.email });
+      .send({ email: superAdmin().email });
 
     expect([200, 201]).toContain(res.status);
     expect(res.body.success).toBe(true);
