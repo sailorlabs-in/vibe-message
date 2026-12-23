@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { RiAddLine } from '@remixicon/react';
+import { EASE, gsap, motion } from '@/lib/gsap';
+import { cn } from '@/utils/cn';
 import { MaskedHeading } from './MaskedHeading';
 
 const FAQ: Array<{ q: string; a: React.ReactNode }> = [
@@ -63,19 +65,85 @@ export const Faq: React.FC = () => (
       </div>
       <div className="divide-y divide-line border-y border-line">
         {FAQ.map((item) => (
-          <details key={item.q} data-reveal className="group">
-            <summary className="flex cursor-pointer list-none items-start justify-between gap-4 py-5 text-base font-semibold text-ink hover:text-primary [&::-webkit-details-marker]:hidden">
-              <span>{item.q}</span>
-              <RiAddLine
-                size={20}
-                aria-hidden
-                className="mt-0.5 shrink-0 text-ink-muted transition-transform duration-200 group-open:rotate-45"
-              />
-            </summary>
-            <div className="max-w-prose pb-6 text-sm text-ink-soft">{item.a}</div>
-          </details>
+          <FaqItem key={item.q} question={item.q} answer={item.a} />
         ))}
       </div>
     </div>
   </section>
 );
+
+/**
+ * One question. The answer's height eases open and shut (GSAP animates to and from
+ * `auto`, starting from wherever it is, so quick repeat clicks reverse smoothly), while
+ * the text fades and rises in. A closed answer is `visibility: hidden`, so it is out of
+ * the tab order and the accessibility tree. Reduced motion: it switches instantly.
+ */
+const FaqItem: React.FC<{ question: string; answer: React.ReactNode }> = ({ question, answer }) => {
+  const [open, setOpen] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const first = useRef(true);
+  const id = useId();
+
+  useLayoutEffect(() => {
+    const el = panel.current;
+    const content = body.current;
+    if (!el || !content) {
+      return;
+    }
+    if (first.current || motion.reduced()) {
+      first.current = false;
+      gsap.set(el, { height: open ? 'auto' : 0 });
+      gsap.set(content, { autoAlpha: open ? 1 : 0, y: 0 });
+      return;
+    }
+    gsap.killTweensOf([el, content]);
+    if (open) {
+      gsap.to(el, { height: 'auto', duration: 0.42, ease: EASE.out });
+      gsap.fromTo(
+        content,
+        { autoAlpha: 0, y: 6 },
+        { autoAlpha: 1, y: 0, duration: 0.34, delay: 0.06, ease: EASE.out, clearProps: 'transform' }
+      );
+    } else {
+      gsap.to(content, { autoAlpha: 0, y: -4, duration: 0.18, ease: EASE.in });
+      gsap.to(el, { height: 0, duration: 0.32, ease: 'power3.inOut' });
+    }
+  }, [open]);
+
+  return (
+    <div data-reveal>
+      <h3>
+        <button
+          type="button"
+          id={`${id}-q`}
+          aria-expanded={open}
+          aria-controls={`${id}-a`}
+          onClick={() => setOpen((o) => !o)}
+          className="group flex w-full items-start justify-between gap-4 py-5 text-left text-base font-semibold text-ink transition-colors hover:text-primary"
+        >
+          <span>{question}</span>
+          <RiAddLine
+            size={20}
+            aria-hidden
+            className={cn(
+              'mt-0.5 shrink-0 text-ink-muted transition-transform duration-300 ease-out group-hover:text-primary',
+              open && 'rotate-45'
+            )}
+          />
+        </button>
+      </h3>
+      <div
+        ref={panel}
+        id={`${id}-a`}
+        role="region"
+        aria-labelledby={`${id}-q`}
+        className="h-0 overflow-hidden"
+      >
+        <div ref={body} className="invisible max-w-prose pb-6 text-sm text-ink-soft">
+          {answer}
+        </div>
+      </div>
+    </div>
+  );
+};
