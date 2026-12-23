@@ -81,7 +81,7 @@ export class PushProcessor extends WorkerHost implements OnModuleInit, OnApplica
   }
 
   async process(job: Job<PushJobPayload>): Promise<PushDeliveryResult> {
-    const { notificationId, appId, targetUserIds, fromScheduler } = job.data;
+    const { notificationId, appId, targetUserIds, fromScheduler, targetDeviceIds } = job.data;
     this.logger.log(
       `[BullMQ Push Worker] Processing job ${job.id} for notification ${notificationId} (app=${appId}, attempt=${job.attemptsMade + 1})`
     );
@@ -92,7 +92,8 @@ export class PushProcessor extends WorkerHost implements OnModuleInit, OnApplica
       notificationId,
       appId,
       targetUserIds,
-      fromScheduler
+      fromScheduler,
+      targetDeviceIds
     );
 
     await job.updateProgress(100);

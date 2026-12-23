@@ -541,6 +541,43 @@ describe('App Management APIs (E2E)', () => {
       .set('Authorization', `Bearer ${owner.token}`);
     expect(delDrip.status).toBe(200);
 
+    // A deactivated campaign is still returned, switched off, instead of disappearing.
+    const afterDeactivate = await request(t.server)
+      .get(`/api/apps/${appA.public_app_id}/drip-campaign`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(afterDeactivate.status).toBe(200);
+    expect(afterDeactivate.body.data).toMatchObject({ name: 'To delete', is_active: false });
+
+    // Re-saving a campaign keeps each device's sent history, so sent steps do not go out again.
+    const step = { dayDelay: 0, time: '09:00', title: 'Welcome', body: 'Hi' };
+    const firstSave = await request(t.server)
+      .post(`/api/apps/${appA.public_app_id}/drip-campaign`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Onboarding', is_active: true, steps: [step] });
+    expect(firstSave.status).toBe(201);
+    const oldStepId: number = firstSave.body.data.steps[0].id;
+    const [device] = await t.dataSource.query(
+      `INSERT INTO device_tokens (app_id, external_user_id, subscription_json, timezone, is_active)
+       VALUES ($1, 'drip-user', '{"endpoint":"https://push.example.com/drip"}', 'UTC', true)
+       RETURNING id`,
+      [appA.id]
+    );
+    await t.dataSource.query(
+      'INSERT INTO drip_sent_logs (drip_step_id, device_token_id) VALUES ($1, $2)',
+      [oldStepId, device.id]
+    );
+    const secondSave = await request(t.server)
+      .post(`/api/apps/${appA.public_app_id}/drip-campaign`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Onboarding', is_active: true, steps: [{ ...step, body: 'Hi again' }] });
+    const newStepId: number = secondSave.body.data.steps[0].id;
+    expect(newStepId).not.toBe(oldStepId);
+    const carried = await t.dataSource.query(
+      'SELECT 1 FROM drip_sent_logs WHERE drip_step_id = $1 AND device_token_id = $2',
+      [newStepId, device.id]
+    );
+    expect(carried).toHaveLength(1);
+
     // (h) user app named "Admin Panel Notifications" is NOT locked
     const fakeInternal = (
       await request(t.server)

@@ -41,7 +41,7 @@ describe('HttpCronSyncService', () => {
     expect(mockCronJobRepo.find).toHaveBeenCalledWith({ where: { is_enabled: true } });
     expect(mockQueue.upsertJobScheduler).toHaveBeenCalledWith(
       'http-cron-1',
-      { pattern: '* * * * *' },
+      { pattern: '* * * * *', tz: 'UTC' },
       {
         name: HttpCronJobs.EXECUTE,
         data: { cronJobId: 1, isManual: false },

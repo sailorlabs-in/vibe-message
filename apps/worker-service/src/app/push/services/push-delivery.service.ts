@@ -58,7 +58,8 @@ export class PushDeliveryService {
     notificationId: number,
     appId: number,
     targetUserIds?: string[],
-    fromScheduler = false
+    fromScheduler = false,
+    targetDeviceIds?: number[]
   ): Promise<PushDeliveryResult> {
     const notificationRepo = this.dataSource.getRepository(Notification);
     const deviceRepo = this.dataSource.getRepository(DeviceToken);
@@ -91,6 +92,10 @@ export class PushDeliveryService {
       queryBuilder.andWhere('dt.external_user_id IN (:...targetUserIds)', {
         targetUserIds,
       });
+    }
+
+    if (targetDeviceIds && targetDeviceIds.length > 0) {
+      queryBuilder.andWhere('dt.id IN (:...targetDeviceIds)', { targetDeviceIds });
     }
 
     const devices = await queryBuilder.getMany();

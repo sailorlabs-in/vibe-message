@@ -6,6 +6,8 @@ export interface PushJobPayload {
   targetUserIds?: string[];
   /** True when dispatched by the worker's minute scheduler after claiming `dispatched_at`. */
   fromScheduler?: boolean;
+  /** Limits delivery to these device ids (drip steps target the due devices, not every device of a user). */
+  targetDeviceIds?: number[];
 }
 
 export interface HttpCronJobPayload {

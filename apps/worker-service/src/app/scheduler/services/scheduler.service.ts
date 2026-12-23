@@ -238,7 +238,14 @@ export class SchedulerService {
       );
 
       try {
-        await this.pushDispatchService.sendPushNotification(app_id, payload, targetUserIds);
+        // Target the due devices only: another device of the same user may not be due yet.
+        await this.pushDispatchService.sendPushNotification(
+          app_id,
+          payload,
+          targetUserIds,
+          undefined,
+          deviceIds
+        );
 
         if (deviceIds.length > 0) {
           await this.dripSentLogRepo

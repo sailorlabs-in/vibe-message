@@ -34,6 +34,8 @@ describe('SchedulerService', () => {
     createQueryBuilder: jest.fn(() => {
       const qb = {
         delete: jest.fn().mockReturnThis(),
+        update: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
         where: jest.fn().mockReturnThis(),
         andWhere: jest.fn().mockReturnThis(),
         execute: jest.fn().mockResolvedValue({ affected: 3 }),
@@ -146,6 +148,10 @@ describe('SchedulerService', () => {
       `created_at < NOW() - INTERVAL '1 day' * :days`,
       { days: 14 }
     );
+    // Unsent future scheduled notifications are never deleted.
+    expect(deleteQbs[0].andWhere).toHaveBeenCalledWith(
+      '(scheduled_at IS NULL OR scheduled_at <= NOW())'
+    );
   });
 
   it('rethrows cleanup errors', async () => {
@@ -154,28 +160,62 @@ describe('SchedulerService', () => {
   });
 
   it('enqueues due scheduled notifications and sends drip steps', async () => {
+    deleteQbs.length = 0;
     await expect(service.handleTimezoneScheduler()).resolves.toBeUndefined();
 
-    expect(mockNotificationRepo.update).toHaveBeenCalledWith(1, {
-      dispatched_at: expect.any(Date),
-    });
+    // Each due row is claimed atomically before it is enqueued.
+    const claim = deleteQbs.find((qb) => qb.set.mock.calls.length > 0);
+    expect(claim.set).toHaveBeenCalledWith({ dispatched_at: expect.any(Date) });
+    expect(claim.where).toHaveBeenCalledWith('id = :id AND dispatched_at IS NULL', { id: 1 });
     expect(mockPushQueue.add).toHaveBeenCalledWith(
       'deliver-push',
-      { notificationId: 1, appId: 10, targetUserIds: ['u1'] },
+      { notificationId: 1, appId: 10, targetUserIds: ['u1'], fromScheduler: true },
       { jobId: 'scheduled-push-1' }
     );
     // invalid target_user_ids JSON falls back to "all subscribers"
     expect(mockPushQueue.add).toHaveBeenCalledWith(
       'deliver-push',
-      { notificationId: 2, appId: 11, targetUserIds: undefined },
+      { notificationId: 2, appId: 11, targetUserIds: undefined, fromScheduler: true },
       { jobId: 'scheduled-push-2' }
     );
 
-    expect(mockPushDispatchService.sendPushNotification).toHaveBeenCalledWith(10, { title: 'Hi' }, [
-      'u1',
-    ]);
+    expect(mockPushDispatchService.sendPushNotification).toHaveBeenCalledWith(
+      10,
+      { title: 'Hi' },
+      ['u1'],
+      undefined,
+      [1]
+    );
     expect(insertQb.values).toHaveBeenCalledWith([{ drip_step_id: 5, device_token_id: 1 }]);
     expect(insertQb.orIgnore).toHaveBeenCalled();
+  });
+
+  it('skips a notification another worker already claimed', async () => {
+    const original = mockNotificationRepo.createQueryBuilder.getMockImplementation();
+    let calls = 0;
+    mockNotificationRepo.createQueryBuilder.mockImplementation(() => {
+      calls += 1;
+      return {
+        update: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        // First call lists the due rows; every claim finds the row already taken.
+        getMany: jest
+          .fn()
+          .mockResolvedValue(calls === 1 ? [{ id: 1, app_id: 10, target_user_ids: null }] : []),
+        execute: jest.fn().mockResolvedValue({ affected: 0 }),
+      };
+    });
+    await expect(service.handleTimezoneScheduler()).resolves.toBeUndefined();
+    expect(mockPushQueue.add).not.toHaveBeenCalledWith(
+      'deliver-push',
+      expect.objectContaining({ notificationId: 1 }),
+      expect.anything()
+    );
+    if (original) {
+      mockNotificationRepo.createQueryBuilder.mockImplementation(original);
+    }
   });
 
   it('keeps running the drip scheduler when the regular scheduler fails', async () => {

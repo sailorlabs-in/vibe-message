@@ -190,12 +190,12 @@ Errors on these routes keep `success: false` and `message`; clients may also rea
 
 Queues (`@vibe-message/queues`, Redis names are a contract with running deployments):
 
-| Constant                    | Redis name          | Jobs                                                       | Producer                                   |
-| --------------------------- | ------------------- | ---------------------------------------------------------- | ------------------------------------------ |
-| `QueueNames.PUSH`           | `push-notification` | `deliver-push` `{ notificationId, appId, targetUserIds? }` | gateway (send, schedule), worker scheduler |
-| `QueueNames.SCHEDULER_CRON` | `scheduler-cron`    | `midnight-cleanup`, `timezone-drip-scheduler` (repeatable) | worker on boot                             |
-| `QueueNames.MAIL`           | `mail-queue`        | `send-mail` `{ to, template, data }`                       | gateway email service                      |
-| `QueueNames.HTTP_CRON`      | `http-cron-queue`   | `execute-http-cron` `{ cronJobId, isManual? }`             | gateway (CRUD, run now), worker on boot    |
+| Constant                    | Redis name          | Jobs                                                                                         | Producer                                   |
+| --------------------------- | ------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `QueueNames.PUSH`           | `push-notification` | `deliver-push` `{ notificationId, appId, targetUserIds?, fromScheduler?, targetDeviceIds? }` | gateway (send, schedule), worker scheduler |
+| `QueueNames.SCHEDULER_CRON` | `scheduler-cron`    | `midnight-cleanup`, `timezone-drip-scheduler` (repeatable)                                   | worker on boot                             |
+| `QueueNames.MAIL`           | `mail-queue`        | `send-mail` `{ to, template, data }`                                                         | gateway email service                      |
+| `QueueNames.HTTP_CRON`      | `http-cron-queue`   | `execute-http-cron` `{ cronJobId, isManual? }`                                               | gateway (CRUD, run now), worker on boot    |
 
 - The gateway only **produces** jobs. All consumers and repeatable registrations live in `worker-service`. Repeatable scheduler ids: `system-midnight-cleanup` (`0 0 * * *`), `system-timezone-scheduler` (`* * * * *`), `http-cron-<id>` (the job's own cron and timezone).
 - Push delivery concurrency comes from `PUSH_WORKER_CONCURRENCY` (default 5). On boot the push worker drains the legacy Redis list `vibe:push_queue` into BullMQ.
