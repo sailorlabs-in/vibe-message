@@ -93,7 +93,7 @@ export const ClosingCta: React.FC = () => {
         <div>
           <MaskedHeading
             id="cta-heading"
-            className="font-display text-4xl font-normal tracking-[-0.01em] text-ink sm:text-5xl lg:text-6xl"
+            className="font-display text-4xl font-normal !tracking-[0.01em] text-ink sm:text-5xl lg:text-6xl"
           >
             Create an app and send your first push
           </MaskedHeading>

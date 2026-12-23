@@ -161,7 +161,7 @@ export const HowItWorks: React.FC = () => {
         <div className="lg:sticky lg:top-24 lg:self-start">
           <MaskedHeading
             id="how-heading"
-            className="font-display text-4xl font-normal tracking-[-0.01em] text-ink sm:text-5xl"
+            className="font-display text-4xl font-normal !tracking-[0.01em] text-ink sm:text-5xl"
           >
             Three steps to your first push
           </MaskedHeading>

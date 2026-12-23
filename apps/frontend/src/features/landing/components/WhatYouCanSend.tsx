@@ -32,7 +32,7 @@ export const WhatYouCanSend: React.FC = () => (
         <div>
           <MaskedHeading
             id="send-heading"
-            className="font-display text-4xl font-normal tracking-[-0.01em] text-ink sm:text-5xl"
+            className="font-display text-4xl font-normal !tracking-[0.01em] text-ink sm:text-5xl"
           >
             Reach one person, everyone, or each user at their own 9 am
           </MaskedHeading>

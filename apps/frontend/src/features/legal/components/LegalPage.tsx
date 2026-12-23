@@ -32,7 +32,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({
   return (
     <div className="mx-auto max-w-page px-4 pb-24 pt-12 sm:px-6 sm:pt-16">
       <header className="max-w-prose border-b border-line pb-8">
-        <h1 className="font-display text-5xl font-normal tracking-[-0.01em] text-ink sm:text-6xl">
+        <h1 className="font-display text-5xl font-normal !tracking-[0.01em] text-ink sm:text-6xl">
           {title}
         </h1>
         <p className="mt-3 text-lg text-ink-soft">{subtitle}</p>

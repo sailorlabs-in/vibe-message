@@ -188,7 +188,7 @@ export const DeliveryReceipts: React.FC = () => {
           <div className="order-1 lg:order-2">
             <MaskedHeading
               id="receipts-heading"
-              className="font-display text-4xl font-normal tracking-[-0.01em] text-ink sm:text-5xl"
+              className="font-display text-4xl font-normal !tracking-[0.01em] text-ink sm:text-5xl"
             >
               Know which devices actually got it
             </MaskedHeading>

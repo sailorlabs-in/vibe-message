@@ -46,7 +46,7 @@ export const Faq: React.FC = () => (
       <div>
         <MaskedHeading
           id="faq-heading"
-          className="font-display text-4xl font-normal tracking-[-0.01em] text-ink sm:text-5xl"
+          className="font-display text-4xl font-normal !tracking-[0.01em] text-ink sm:text-5xl"
         >
           Questions
         </MaskedHeading>

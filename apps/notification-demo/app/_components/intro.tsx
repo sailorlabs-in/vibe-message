@@ -8,7 +8,7 @@ export function Intro() {
       <div className="min-w-0">
         <h1
           id="page-title"
-          className="reveal font-display text-[2.625rem] font-normal leading-[1.04] tracking-[-0.015em] text-ink sm:text-5xl lg:text-[4.25rem]"
+          className="reveal font-display text-[2.625rem] font-normal leading-[1.04] !tracking-[0.012em] text-ink sm:text-5xl lg:text-[4.25rem]"
           style={{ '--i': 0 } as React.CSSProperties}
         >
           Send a push to this browser and watch it land.
