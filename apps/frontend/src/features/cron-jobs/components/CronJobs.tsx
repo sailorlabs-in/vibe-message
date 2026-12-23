@@ -637,7 +637,7 @@ export const CronJobs: React.FC = () => {
               <TBody>
                 {filtered.map((job) => (
                   <TR key={job.id} data-row-id={job.id}>
-                    <TD className="relative max-w-[18rem] sm:max-w-[24rem]">
+                    <TD className="relative max-w-[16rem] sm:max-w-[19rem]">
                       <span
                         data-flash
                         aria-hidden
@@ -666,7 +666,7 @@ export const CronJobs: React.FC = () => {
                         {job.schedule}
                       </p>
                     </TD>
-                    <TD className="hidden max-w-[16rem] md:table-cell">
+                    <TD className="hidden max-w-[12rem] md:table-cell xl:max-w-[15rem]">
                       <p className="font-mono text-xs text-ink">{job.schedule}</p>
                       <p className="mt-0.5 truncate text-xs text-ink-muted">
                         {describeCron(job.schedule, job.timezone)}

@@ -2,11 +2,17 @@ import React, { useId } from 'react';
 import { cn } from '@/utils/cn';
 
 const control =
-  'w-full rounded-control border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-muted ' +
+  'rounded-control border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-muted ' +
   'transition-[border-color,box-shadow] duration-150 hover:border-ink-muted ' +
   'focus:border-primary focus:outline-none focus:ring-[3px] focus:ring-primary/20 ' +
   'disabled:cursor-not-allowed disabled:bg-raised disabled:opacity-70 ' +
   'aria-[invalid=true]:border-bad aria-[invalid=true]:focus:ring-bad/20';
+
+const hasUnprefixed = (cls: string | undefined, prefix: string) =>
+  !!cls && new RegExp(`(^|\\s)${prefix}-`).test(cls);
+
+const controlWidth = (cls?: string) => (hasUnprefixed(cls, 'w') ? '' : 'w-full');
+const controlHeight = (cls?: string) => (hasUnprefixed(cls, 'h') ? '' : 'h-10');
 
 export interface FieldProps {
   label: React.ReactNode;
@@ -58,7 +64,11 @@ export const Input = React.forwardRef<
   HTMLInputElement,
   React.InputHTMLAttributes<HTMLInputElement>
 >(({ className, ...rest }, ref) => (
-  <input ref={ref} className={cn(control, 'h-10', className)} {...rest} />
+  <input
+    ref={ref}
+    className={cn(control, controlWidth(className), controlHeight(className), className)}
+    {...rest}
+  />
 ));
 Input.displayName = 'Input';
 
@@ -69,7 +79,12 @@ export const Textarea = React.forwardRef<
   <textarea
     ref={ref}
     rows={rows}
-    className={cn(control, 'min-h-[5rem] py-2.5 leading-relaxed', className)}
+    className={cn(
+      control,
+      controlWidth(className),
+      'min-h-[5rem] py-2.5 leading-relaxed',
+      className
+    )}
     {...rest}
   />
 ));
@@ -83,7 +98,9 @@ export const Select = React.forwardRef<
     ref={ref}
     className={cn(
       control,
-      'h-10 appearance-none bg-[length:16px] bg-[right_0.6rem_center] bg-no-repeat pr-9',
+      controlWidth(className),
+      controlHeight(className),
+      'appearance-none bg-[length:16px] bg-[right_0.6rem_center] bg-no-repeat pr-9',
       "bg-[url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23768092' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")]",
       className
     )}

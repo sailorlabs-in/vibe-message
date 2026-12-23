@@ -27,6 +27,7 @@ import {
   IconButton,
   Input,
   LoadingBlock,
+  NotificationIcon,
   PanelHeader,
   Segmented,
   Table,
@@ -36,7 +37,6 @@ import {
   THead,
   TR,
 } from '@/components/ui';
-import { renderSolarOrCustom } from '@/utils/solarIcons';
 import { gsap, useGSAP, DUR, EASE, motion } from '@/lib/gsap';
 import { cn } from '@/utils/cn';
 import { PayloadPreviewModal } from './PayloadPreviewModal';
@@ -578,15 +578,10 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
                     <TD className="max-w-[18rem]">
                       <div className="flex items-center gap-3">
                         <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[8px] bg-primary-soft text-primary">
-                          {p?.icon && /^https?:\/\//i.test(p.icon) ? (
-                            <img src={p.icon} alt="" className="h-full w-full object-cover" />
-                          ) : (
-                            renderSolarOrCustom(
-                              p?.icon,
-                              'solar:bell-bing-bold',
-                              'h-4 w-4 text-sm leading-none'
-                            )
-                          )}
+                          <NotificationIcon
+                            icon={p?.icon}
+                            fallbackClassName="h-4 w-4 text-sm leading-none"
+                          />
                         </span>
                         <div className="min-w-0">
                           <div className="flex min-w-0 items-center gap-2">

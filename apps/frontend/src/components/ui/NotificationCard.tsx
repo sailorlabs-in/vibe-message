@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { renderSolarOrCustom } from '@/utils/solarIcons';
 import { cn } from '@/utils/cn';
 
@@ -20,7 +20,32 @@ export interface NotificationCardProps {
   trailing?: React.ReactNode;
 }
 
-const isUrl = (v?: string | null) => !!v && /^(https?:)?\/\//i.test(v.trim());
+export const isIconUrl = (v?: string | null) => !!v && /^(https?:)?\/\/|^\/(?!\/)/i.test(v.trim());
+
+/** Renders a Solar icon, emoji, or image URL (falling back to the bell icon if an image fails). */
+export const NotificationIcon: React.FC<{
+  icon?: string | null;
+  fallbackClassName?: string;
+}> = ({ icon, fallbackClassName = 'h-5 w-5 text-lg leading-none' }) => {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [icon]);
+
+  const trimmed = icon?.trim() ?? '';
+  if (isIconUrl(trimmed) && !failed) {
+    return (
+      <img
+        src={trimmed}
+        alt=""
+        className="h-full w-full object-cover"
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  const safeIcon = isIconUrl(trimmed) ? null : icon;
+  return <>{renderSolarOrCustom(safeIcon, 'solar:bell-bing-bold', fallbackClassName)}</>;
+};
 
 /**
  * The product's hero object: a push notification as the end user sees it. Use it
@@ -56,11 +81,7 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({
           variant === 'mobile' ? 'bg-white/10 text-[#ffb020]' : 'bg-primary-soft text-primary'
         )}
       >
-        {isUrl(icon) ? (
-          <img src={icon as string} alt="" className="h-full w-full object-cover" />
-        ) : (
-          renderSolarOrCustom(icon, 'solar:bell-bing-bold', 'h-5 w-5 text-lg leading-none')
-        )}
+        <NotificationIcon icon={icon} fallbackClassName="h-5 w-5 text-lg leading-none" />
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">

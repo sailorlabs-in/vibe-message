@@ -12,7 +12,7 @@ export const Table: React.FC<
 > = ({ className, framed, ...rest }) => (
   <div
     className={cn(
-      'scrollbar-thin w-full overflow-x-auto',
+      'scrollbar-thin relative w-full overflow-x-auto',
       framed && 'rounded-panel border border-line bg-surface'
     )}
   >

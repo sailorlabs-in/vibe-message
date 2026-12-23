@@ -243,7 +243,7 @@ export const UsersTable: React.FC<UsersTableProps> = ({
             <TH className="hidden sm:table-cell">App limit</TH>
             <TH className="hidden sm:table-cell">Cron job limit</TH>
             <TH className="hidden lg:table-cell">Joined</TH>
-            <TH className="w-12 pr-4">
+            <TH className="w-10 pr-4">
               <span className="sr-only">Actions</span>
             </TH>
           </tr>
@@ -259,7 +259,7 @@ export const UsersTable: React.FC<UsersTableProps> = ({
                 aria-hidden={isLeaving || undefined}
                 className={isLeaving ? 'pointer-events-none' : undefined}
               >
-                <TD className="relative pl-5">
+                <TD className="relative max-w-[16rem] pl-5 xl:max-w-[18rem]">
                   <span
                     data-flash
                     aria-hidden
@@ -268,8 +268,8 @@ export const UsersTable: React.FC<UsersTableProps> = ({
                       barTone[statusTone(u.status)]
                     )}
                   />
-                  <div className="flex min-w-[14rem] items-center gap-3">
-                    <Avatar name={u.name} email={u.email} size={32} />
+                  <div className="flex min-w-0 items-center gap-3">
+                    <Avatar name={u.name} email={u.email} size={32} className="shrink-0" />
                     <div className="min-w-0">
                       <p className="flex items-center gap-2 truncate font-semibold text-ink">
                         <span className="truncate">{u.name}</span>
