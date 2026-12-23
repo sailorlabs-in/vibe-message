@@ -39,9 +39,18 @@ export const Dashboard: React.FC = () => (
         </li>
       </ul>
       <p>
-        Your session is a token that lasts 7 days and carries your role and status, so sign out and
-        in again after you are approved or promoted. Self-hosted installs approve every sign-up at
-        once and have no limits.
+        Your session lives in two httpOnly cookies the gateway sets when you sign in:{' '}
+        <code>vm_at</code>, a short-lived access token, and <code>vm_rt</code>, a refresh token the
+        dashboard trades for a new pair at <code>POST /api/auth/refresh</code> when the access token
+        expires. Signing out calls <code>POST /api/auth/logout</code>, which clears both. Tick
+        &ldquo;Keep me signed in&rdquo; to stay signed in after the browser closes. The session
+        carries your role and status, so sign out and in again after you are approved or promoted.
+        Self-hosted installs approve every sign-up at once and have no limits.
+      </p>
+      <p>
+        Passwords never leave the browser in plain text. On sign-in, sign-up, password change and
+        reset, the dashboard encrypts the password with RSA-OAEP (SHA-256) using the public key from{' '}
+        <code>GET /api/crypto/public-key</code>.
       </p>
       <p>
         In Profile you can change your name, email and password, request an enterprise licence key

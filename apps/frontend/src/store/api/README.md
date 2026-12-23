@@ -15,7 +15,7 @@ All dashboard data goes through one RTK Query API (`baseApi`, reducer at `state.
 | `accountApi.ts`       | own profile, password, enterprise key, warnings, verify/resend/forgot/reset              |
 | `systemApi.ts`        | system settings, public settings, internal app credentials, health                       |
 
-The session (token, login, signup, logout, `getCurrentUser`) stays in `authSlice`. Mutations that return the signed-in user dispatch `setUser`, and `store.ts` resets the whole API cache on login, signup, logout, account deletion and a failed `getCurrentUser`.
+The session (login, signup, logout, `getCurrentUser`) stays in `authSlice`; the session itself lives in httpOnly cookies. `changePassword` and `resetPassword` encrypt their password fields with `@/utils/passwordEncryption` before sending. Mutations that return the signed-in user dispatch `setUser`, and `store.ts` resets the whole API cache on login, signup, logout, account deletion and a failed `getCurrentUser`.
 
 ## Caching
 
@@ -73,4 +73,4 @@ try {
 }
 ```
 
-`getApiFieldErrors(error)` maps `common.validation-error` details to `{ [field]: message }`. A 401 is handled globally by the axios instance (token cleared, redirect to `/login`).
+`getApiFieldErrors(error)` maps `common.validation-error` details to `{ [field]: message }`. A 401 is handled globally by the axios instance: it calls `POST /auth/refresh` once (shared by concurrent 401s) and retries the request; if the refresh fails it fires `vm:session-expired`, the user is cleared and `ProtectedRoute` sends them to `/login`. Public pages never redirect.

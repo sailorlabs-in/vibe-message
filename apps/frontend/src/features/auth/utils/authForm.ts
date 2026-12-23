@@ -1,6 +1,20 @@
 import type { User } from '@/types';
 
-/** Matches the backend's minimums (`@MinLength(6)`); sign-up asks for a little more. */
+/**
+ * Error codes the auth screens branch on. They mirror `ErrorCodes` in
+ * @vibe-message/shared-constants and are a client contract: never branch on message text.
+ */
+export const AUTH_ERROR_CODES = {
+  /** 400: the password is shorter than the server minimum (checked after decryption). */
+  WEAK_PASSWORD: 'auth.weak-password',
+  /** 400: the encrypted password could not be decrypted; the user should reload and retry. */
+  UNREADABLE_PASSWORD: 'auth.unreadable-password',
+} as const;
+
+/**
+ * Matches the backend's minimum (6, checked after the password is decrypted); sign-up asks
+ * for a little more.
+ */
 export const SIGNUP_PASSWORD_MIN = 8;
 export const RESET_PASSWORD_MIN = 6;
 

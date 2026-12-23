@@ -8,6 +8,7 @@ import { AuthHeader, AuthLink } from './AuthHeader';
 import { PasswordInput } from './PasswordInput';
 import { useAuthEntrance, useShake } from '@/features/auth/hooks/useAuthMotion';
 import {
+  AUTH_ERROR_CODES,
   SIGNUP_PASSWORD_MIN,
   destinationFor,
   validateConfirm,
@@ -28,7 +29,7 @@ export const Signup: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const dispatch = useAppDispatch();
-  const { user, loading, error } = useAppSelector((state) => state.auth);
+  const { user, loading, error, errorCode } = useAppSelector((state) => state.auth);
   const { isSelfHosted, hideEmailVerification } = useSystem();
 
   const [values, setValues] = useState({ name: '', email: '', password: '', confirmPassword: '' });
@@ -79,6 +80,10 @@ export const Signup: React.FC = () => {
       })
     );
     if (signupUser.rejected.match(result)) {
+      // The server checks the length again after decrypting: show its message on the field.
+      if (result.payload?.errorCode === AUTH_ERROR_CODES.WEAK_PASSWORD) {
+        setErrors((prev) => ({ ...prev, password: result.payload?.message }));
+      }
       shake();
     }
   };
@@ -94,7 +99,7 @@ export const Signup: React.FC = () => {
       <AuthHeader title="Create account">{context}</AuthHeader>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
-        {attempted && error && (
+        {attempted && error && errorCode !== AUTH_ERROR_CODES.WEAK_PASSWORD && (
           <Callout tone="bad" title="Could not create your account">
             {error}
           </Callout>

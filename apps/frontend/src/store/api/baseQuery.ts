@@ -6,9 +6,10 @@ import { api } from '@/utils/api';
 /**
  * RTK Query base query on top of the shared axios instance (`@/utils/api`).
  *
- * The instance already sets `baseURL` (VITE_API_URL or `<origin>/api`), adds
- * `Authorization: Bearer <token>` from localStorage and, on a 401, clears the
- * token and sends the user to /login. This file only adapts axios to RTK Query:
+ * The instance already sets `baseURL` (VITE_API_URL or `<origin>/api`), sends the
+ * httpOnly session cookies (`withCredentials`) and, on a 401, refreshes the session
+ * once and retries; when the refresh fails it announces `vm:session-expired` and the
+ * auth state clears. This file only adapts axios to RTK Query:
  * success returns the raw response body (`{ success, data, message? }`),
  * failure returns a normalized `ApiError`.
  */

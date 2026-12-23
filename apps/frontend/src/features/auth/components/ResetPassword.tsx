@@ -3,11 +3,17 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { RiArrowLeftLine } from '@remixicon/react';
 import { Button, ButtonLink, Callout, Field } from '@/components/ui';
 import { useSystem } from '@/context/SystemContext';
-import { getApiErrorMessage, isCancelledError, useResetPasswordMutation } from '@/store/api';
+import {
+  getApiErrorCode,
+  getApiErrorMessage,
+  isCancelledError,
+  useResetPasswordMutation,
+} from '@/store/api';
 import { AuthHeader, AuthLink } from './AuthHeader';
 import { PasswordInput } from './PasswordInput';
 import { useAuthEntrance, useShake } from '@/features/auth/hooks/useAuthMotion';
 import {
+  AUTH_ERROR_CODES,
   RESET_PASSWORD_MIN,
   validateConfirm,
   validateNewPassword,
@@ -67,9 +73,14 @@ export const ResetPassword: React.FC = () => {
       const state: AuthLocationState = { passwordResetSuccess: true };
       navigate('/login', { state });
     } catch (err) {
-      if (!isCancelledError(err)) {
-        shake();
+      if (isCancelledError(err)) {
+        return;
       }
+      // The server checks the length again after decrypting: show its message on the field.
+      if (getApiErrorCode(err) === AUTH_ERROR_CODES.WEAK_PASSWORD) {
+        setErrors((prev) => ({ ...prev, newPassword: getApiErrorMessage(err) }));
+      }
+      shake();
     }
   };
 
@@ -80,14 +91,16 @@ export const ResetPassword: React.FC = () => {
       </AuthHeader>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
-        {error && !isCancelledError(error) && (
-          <Callout tone="bad" title="Could not set your password">
-            {getApiErrorMessage(
-              error,
-              'Could not set your password. Request a new link and try again.'
-            )}
-          </Callout>
-        )}
+        {error &&
+          !isCancelledError(error) &&
+          getApiErrorCode(error) !== AUTH_ERROR_CODES.WEAK_PASSWORD && (
+            <Callout tone="bad" title="Could not set your password">
+              {getApiErrorMessage(
+                error,
+                'Could not set your password. Request a new link and try again.'
+              )}
+            </Callout>
+          )}
 
         <Field
           label="New password"

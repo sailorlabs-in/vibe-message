@@ -1,5 +1,7 @@
 import { logoutUser, setUser } from '@/store/slices/authSlice';
+import { encryptPasswords } from '@/utils/passwordEncryption';
 import { baseApi } from './baseApi';
+import type { ApiError, AxiosBaseQueryArgs } from './baseQuery';
 import { unwrapData, unwrapList, unwrapMessage } from './transform';
 import type {
   ApiEnvelope,
@@ -18,10 +20,12 @@ import type {
  * The signed-in user's own account (`/auth/*`, `/user/enterprise-key/*`,
  * `/apps/user/warnings`).
  *
- * The session itself (token, login, signup, logout, `getCurrentUser`) stays
+ * The session itself (login, signup, logout, `getCurrentUser`) stays
  * in `authSlice`. Mutations here that return the user write it into
  * `state.auth.user` (`setUser`) and into the `getMe` cache, so every screen
  * reading either one updates at once.
+ *
+ * Password fields are RSA-OAEP encrypted (`@/utils/passwordEncryption`) before they are sent.
  *
  * Tags: `Me`, `Warnings`.
  */
@@ -58,10 +62,24 @@ export const accountApi = baseApi.injectEndpoints({
       },
     }),
 
-    /** PATCH /auth/change-password. Fails with `auth.invalid-current-password`. */
+    /**
+     * PATCH /auth/change-password, both passwords encrypted. Fails with
+     * `auth.invalid-current-password`, `auth.weak-password` or `auth.unreadable-password`.
+     */
     changePassword: build.mutation<MessageResult, ChangePasswordRequest>({
-      query: (body) => ({ url: '/auth/change-password', method: 'PATCH', data: body }),
-      transformResponse: (response: ApiMessageEnvelope) => unwrapMessage(response),
+      async queryFn({ oldPassword, newPassword }, _api, _extraOptions, baseQuery) {
+        let encrypted: string[];
+        try {
+          encrypted = await encryptPasswords([oldPassword, newPassword]);
+        } catch {
+          return { error: ENCRYPTION_ERROR };
+        }
+        return sendMessageRequest(baseQuery, {
+          url: '/auth/change-password',
+          method: 'PATCH',
+          data: { oldPassword: encrypted[0], newPassword: encrypted[1] },
+        });
+      },
     }),
 
     /** POST /user/enterprise-key/request (cloud only). Updates `state.auth.user`. */
@@ -84,7 +102,7 @@ export const accountApi = baseApi.injectEndpoints({
 
     /**
      * DELETE /auth/account (not super admins). On success the session ends
-     * (`logoutUser`: token removed, API cache reset); the caller navigates away.
+     * (`logoutUser`: cookies cleared, API cache reset); the caller navigates away.
      */
     deleteAccount: build.mutation<MessageResult, void>({
       query: () => ({ url: '/auth/account', method: 'DELETE' }),
@@ -107,7 +125,7 @@ export const accountApi = baseApi.injectEndpoints({
 
     /**
      * POST /auth/verify-email (public): approves the account and returns it.
-     * The JWT still carries the old status, so a signed-in user must sign in again.
+     * The session token still carries the old status, so a signed-in user must sign in again.
      */
     verifyEmail: build.mutation<User, VerifyEmailRequest>({
       query: (body) => ({ url: '/auth/verify-email', method: 'POST', data: body }),
@@ -120,14 +138,49 @@ export const accountApi = baseApi.injectEndpoints({
       transformResponse: (response: ApiMessageEnvelope) => unwrapMessage(response),
     }),
 
-    /** POST /auth/reset-password (public). Fails with `auth.invalid-reset-token`. */
+    /**
+     * POST /auth/reset-password (public), new password encrypted. Fails with
+     * `auth.invalid-reset-token`, `auth.weak-password` or `auth.unreadable-password`.
+     */
     resetPassword: build.mutation<MessageResult, ResetPasswordRequest>({
-      query: (body) => ({ url: '/auth/reset-password', method: 'POST', data: body }),
-      transformResponse: (response: ApiMessageEnvelope) => unwrapMessage(response),
+      async queryFn({ token, newPassword }, _api, _extraOptions, baseQuery) {
+        let encrypted: string[];
+        try {
+          encrypted = await encryptPasswords([newPassword]);
+        } catch {
+          return { error: ENCRYPTION_ERROR };
+        }
+        return sendMessageRequest(baseQuery, {
+          url: '/auth/reset-password',
+          method: 'POST',
+          data: { token, newPassword: encrypted[0] },
+        });
+      },
     }),
   }),
   overrideExisting: false,
 });
+
+/** The password could not be encrypted (usually the public key could not be fetched). */
+const ENCRYPTION_ERROR: ApiError = {
+  status: 'FETCH_ERROR',
+  data: {
+    success: false,
+    message: 'Could not encrypt your password. Reload the page and try again.',
+  },
+};
+
+/** Sends a request whose success body is `{ success, message }` and unwraps the message. */
+async function sendMessageRequest(
+  baseQuery: (args: AxiosBaseQueryArgs) => unknown,
+  args: AxiosBaseQueryArgs
+): Promise<{ data: MessageResult } | { error: ApiError }> {
+  const result = (await baseQuery(args)) as { data?: unknown; error?: ApiError };
+  if (result.error) {
+    return { error: result.error };
+  }
+  return { data: unwrapMessage(result.data as ApiMessageEnvelope) };
+}
 
 /** After a mutation that returns the user: update authSlice and the `getMe` cache. */
 async function writeMeOnSuccess(
