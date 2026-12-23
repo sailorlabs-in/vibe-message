@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   RiApps2Line,
@@ -16,7 +16,8 @@ import { useAuth } from '@/context/AuthContext';
 import { useSystem } from '@/context/SystemContext';
 import { ORIGINAL_DOCS_URL } from '@/constants/config';
 import { Avatar, RouteTransition } from '@/components/ui';
-import { gsap, motion } from '@/lib/gsap';
+import { DUR, EASE, gsap, motion } from '@/lib/gsap';
+import { usePresence } from '@/lib/presence';
 import { cn } from '@/utils/cn';
 import { Logo } from './Logo';
 import { ThemeSwitcher } from './ThemeSwitcher';
@@ -37,22 +38,88 @@ export const AppLayout: React.FC = () => {
   const { user, logout } = useAuth();
   const { isSelfHosted } = useSystem();
   const [open, setOpen] = useState(false);
-  const drawer = useRef<HTMLDivElement>(null);
+  const [mounted, unmount] = usePresence(open);
+  const overlay = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const wasMounted = useRef(false);
   const location = useLocation();
 
   useEffect(() => setOpen(false), [location.pathname]);
 
+  // Escape closes; focus moves into the drawer and back to the menu button.
   useEffect(() => {
-    if (!open || !drawer.current) {
+    if (!open) {
       return;
     }
-    if (!motion.reduced()) {
-      gsap.fromTo(drawer.current, { x: '-100%' }, { x: 0, duration: 0.28, ease: 'power3.out' });
-    }
+    closeButton.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      menuButton.current?.focus({ preventScroll: true });
+    };
   }, [open]);
+
+  // The page behind the drawer does not scroll while it is on screen.
+  useEffect(() => {
+    if (!mounted) {
+      return;
+    }
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [mounted]);
+
+  // Past the lg breakpoint the rail is always visible, so the drawer closes.
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = () => mq.matches && setOpen(false);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Slide in / out. Interruptible: each run kills the last and starts from where it is.
+  useLayoutEffect(() => {
+    const scope = overlay.current;
+    const fresh = mounted && !wasMounted.current;
+    wasMounted.current = mounted;
+    if (!mounted || !scope) {
+      return;
+    }
+    const ctx = gsap.context(() => {
+      if (motion.reduced()) {
+        if (!open) {
+          unmount();
+        }
+        return;
+      }
+      if (open) {
+        if (fresh) {
+          gsap.set('[data-drawer-backdrop]', { opacity: 0 });
+          gsap.set('[data-drawer-panel]', { xPercent: -100 });
+          gsap.set('[data-drawer-panel] nav > *', { opacity: 0, x: -12 });
+        }
+        gsap
+          .timeline({ defaults: { ease: EASE.out } })
+          .to('[data-drawer-backdrop]', { opacity: 1, duration: DUR.enter }, 0)
+          .to('[data-drawer-panel]', { xPercent: 0, duration: 0.3 }, 0)
+          .to(
+            '[data-drawer-panel] nav > *',
+            { opacity: 1, x: 0, duration: DUR.enter, stagger: 0.03, clearProps: 'transform' },
+            0.08
+          );
+      } else {
+        gsap
+          .timeline({ defaults: { ease: EASE.in }, onComplete: unmount })
+          .to('[data-drawer-panel]', { xPercent: -100, duration: 0.22 }, 0)
+          .to('[data-drawer-backdrop]', { opacity: 0, duration: 0.22 }, 0);
+      }
+    }, scope);
+    return () => ctx.kill();
+  }, [open, mounted, unmount]);
 
   const isSuper = user?.role === 'SUPER_ADMIN';
   const nav: NavItem[] = [
@@ -142,9 +209,12 @@ export const AppLayout: React.FC = () => {
       {/* Mobile top bar */}
       <div className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-rail-line bg-rail px-4 text-rail-fg lg:hidden">
         <button
+          ref={menuButton}
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open navigation"
+          aria-expanded={open}
+          aria-controls="app-drawer"
           className="inline-flex h-9 w-9 items-center justify-center rounded-control hover:bg-rail-hover"
         >
           <RiMenuLine size={20} />
@@ -154,15 +224,25 @@ export const AppLayout: React.FC = () => {
         </Link>
       </div>
 
-      {open && (
-        <div className="fixed inset-0 z-50 lg:hidden">
+      {mounted && (
+        <div ref={overlay} className="fixed inset-0 z-50 lg:hidden">
           <div
+            data-drawer-backdrop
+            aria-hidden
             className="absolute inset-0 bg-[rgb(var(--c-shadow)/0.5)]"
             onClick={() => setOpen(false)}
           />
-          <div ref={drawer} className="absolute inset-y-0 left-0 w-72 max-w-[85vw]">
+          <div
+            id="app-drawer"
+            data-drawer-panel
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation"
+            className="absolute inset-y-0 left-0 w-72 max-w-[85vw] shadow-pop"
+          >
             {rail}
             <button
+              ref={closeButton}
               type="button"
               onClick={() => setOpen(false)}
               aria-label="Close navigation"

@@ -44,7 +44,7 @@ One family per style: every serif is Instrument Serif, every sans is Geist, ever
 
 ## Layout
 
-- **Marketing** (`MarketingLayout`): left-aligned, asymmetric, `max-w-page` with `px-4 sm:px-6`. Sections separated by generous space (`py-20 sm:py-28`) and occasional full-bleed `bg-rail` bands, not by stacks of identical cards.
+- **Marketing** (`MarketingLayout`): a floating pill header (sticky, 4rem tall in total, so sticky asides use `top-16`); below `lg` its menu opens as a rounded card under the pill. Content is left-aligned, asymmetric, `max-w-page` with `px-4 sm:px-6`. Sections separated by generous space (`py-20 sm:py-28`) and occasional full-bleed `bg-rail` bands, not by stacks of identical cards.
 - **App** (`AppLayout`): ink rail on the left, content `max-w-page`. Every screen starts with `<PageHeader title description actions />`. Data goes in `<Table>` inside a `<Panel>`, or in divided lists. Do not render collections as grids of identical cards (the app list can use a list/table too). Group settings into `<Panel>` + `<PanelHeader>` sections.
 - **Auth** (`AuthLayout`): form column on the left (`max-w-sm`), ink panel on the right. Auth screens render only the form content (title, fields, links). The layout provides the logo and the panel.
 - Responsive down to 360px. Tables scroll horizontally; hide low-value columns with `hidden md:table-cell`.
@@ -68,6 +68,7 @@ Built in (you get these for free, do not re-implement):
 - `RouteTransition` (in both layouts): every screen's direct children rise in with a stagger on route change.
 - `TBody`: rows stagger in the first time data arrives.
 - `Modal`, `Menu`, `Tabs`, mobile drawers, `CopyButton`, `CountUp`.
+- `usePresence(open)` (`@/lib/presence`): keeps an overlay mounted until its exit animation calls `unmount()`. Use it for anything that should animate out (the pill menu and the app drawer do).
 - `LoadingBlock` / `DispatchLoader`: the live loading scene. Use it for every region or route loading state (`size="sm"` inside panels, `md` default, `lg` full screen). Use `SkeletonRows` only where the layout shape matters (tables refreshing in place). Use `<Spinner>` only inside buttons.
 - `useStaggerIn(ref, selector, ready)`: stagger any list or grid in once data is ready.
 
