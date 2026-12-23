@@ -14,7 +14,33 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Load environment files (GitHub Secrets first, local .env fallback)
+      - name: Install dependencies
+        run: |
+          npm ci --ignore-scripts --prefer-offline
+          if [ -d node_modules/bcrypt ]; then
+            npm rebuild bcrypt
+          fi
+
+      - name: Check lint
+        env:
+          NX_DAEMON: 'false'
+          NX_NO_CLOUD: 'true'
+        run: npm run lint:all
+
+      - name: Run all E2E tests (non-blocking)
+        continue-on-error: true
+        env:
+          HOST_ROOT: /home/umangsailor/vibe-message
+        run: |
+          if [ -f "$HOST_ROOT/.env.test" ]; then
+            cp "$HOST_ROOT/.env.test" ./.env.test
+            echo "Copied host .env.test for E2E run."
+          else
+            echo "No host .env.test found; using .env.test.example defaults."
+          fi
+          npm run test:e2e:fast
+
+      - name: Load and check secrets (GitHub Secrets first, local .env fallback)
         env:
           GH_SECRETS_JSON: ${{ toJSON(secrets) }}
           HOST_ROOT: /home/umangsailor/vibe-message
@@ -102,7 +128,25 @@ jobs:
               f"frontend={gh_frontend}, demo={gh_demo}"
           )
 
-          # 3. Write merged files for Docker builds and Kubernetes secret generation
+          # 3. Validate required secrets before deploying
+          required_backend = [
+              "DATABASE_URL",
+              "JWT_SECRET",
+              "SUPER_ADMIN_EMAIL",
+              "SUPER_ADMIN_PASSWORD",
+          ]
+          missing_backend = [k for k in required_backend if not backend.get(k, "").strip()]
+          if missing_backend:
+              raise SystemExit(
+                  f"ERROR: Missing required backend secret(s): {', '.join(missing_backend)}"
+              )
+
+          if not frontend.get("VITE_API_URL", "").strip():
+              print("Warning: VITE_API_URL is empty; frontend will use /api on its own origin.")
+
+          print("All required backend secrets are present.")
+
+          # 4. Write merged files for Docker builds and Kubernetes secret generation
           write_env_file(Path(".env"), backend)
           write_env_file(Path("apps/frontend/.env"), frontend)
           write_env_file(Path("apps/notification-demo/.env"), demo)
@@ -189,4 +233,4 @@ jobs:
 
       - name: Clean up temporary environment files
         if: always()
-        run: rm -f ./.env ./apps/frontend/.env ./apps/notification-demo/.env
+        run: rm -f ./.env ./.env.test ./apps/frontend/.env ./apps/notification-demo/.env
