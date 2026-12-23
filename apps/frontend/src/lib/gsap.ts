@@ -9,9 +9,10 @@
  */
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { MotionPathPlugin } from 'gsap/MotionPathPlugin';
 import { useGSAP } from '@gsap/react';
 
-gsap.registerPlugin(useGSAP, ScrollTrigger);
+gsap.registerPlugin(useGSAP, ScrollTrigger, MotionPathPlugin);
 
 gsap.defaults({ ease: 'power3.out', duration: 0.32 });
 
@@ -42,4 +43,4 @@ export const motion = {
   },
 };
 
-export { gsap, ScrollTrigger, useGSAP };
+export { gsap, ScrollTrigger, MotionPathPlugin, useGSAP };

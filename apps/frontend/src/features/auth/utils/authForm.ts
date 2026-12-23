@@ -60,10 +60,3 @@ export function destinationFor(user: User, state: unknown): string {
   }
   return '/dashboard';
 }
-
-/** `error.response.data.message` from an Axios error, or the fallback. */
-export function apiErrorMessage(err: unknown, fallback: string): string {
-  const message = (err as { response?: { data?: { message?: unknown } } } | null)?.response?.data
-    ?.message;
-  return typeof message === 'string' && message ? message : fallback;
-}

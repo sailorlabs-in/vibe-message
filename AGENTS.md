@@ -100,7 +100,7 @@ apps/
       email/               mail processor + mailer service (SMTP from env, else system_settings)
       notifications/       internal-notification sender (cron failure alerts)
       health/              GET /health
-  frontend/src/            features/<domain>/, components/ (shared UI), store/, utils/, hooks/, context/, constants/, styles/
+  frontend/src/            features/<domain>/, components/ (ui kit, layout, system), store/ (RTK Query api + auth slice), lib/ (gsap), utils/, context/, constants/, styles/
   notification-demo/       Next.js demo: app/, lib/, public/push-sw.js
 libs/                      each one is an npm workspace package
   sdk/                     vibe-message (npm): client + server SDK, `npx vibe-message init` CLI
@@ -218,17 +218,22 @@ src/
     profile/           account, security, notifications, enterprise key, system settings (super admin), danger zone
     admin/             pending-approval screen, super-admin user management
     notifications/     NotificationContext: registers the browser on the internal app with the vibe-message SDK
-  components/          UI shared by several features (layout, common)
+  components/          ui/ (the Dispatch kit: buttons, fields, tables, modals, CodeBlock + highlighter,
+                       DispatchLoader, RouteTransition), layout/ (marketing, auth, app shells, logo), system/
   context/             auth, system (public settings), theme
-  store/               Redux Toolkit store and slices (auth, apps, admin, drip)
-  utils/               API clients (ApiRequest.ts, api.ts), system service, crypto, icons
-  constants/, hooks/, types/, styles/
+  store/               Redux Toolkit store: api/ (RTK Query, one file per domain) and slices/authSlice (session only)
+  lib/gsap.ts          GSAP + plugin registration, shared durations/eases, reduced-motion helper
+  utils/               api.ts (axios instance used by RTK Query and the auth thunks), cn, crypto, icons
+  constants/, types/, styles/
 ```
 
 - Keep `App.tsx` route-only. Put screen logic in `features/`. A component used by one feature lives there and moves to `components/` once a second feature needs it.
 - Imports: use `./x` inside the same folder and `@/...` (maps to `src/`) for everything else. Do not write `../../` chains.
 - API base URL: `VITE_API_URL` (absolute URL or `/api`). In dev, Vite proxies `/api` to `VITE_BACKEND_URL` (default `http://localhost:3200`). `VITE_ADMIN_APP_ID` / `VITE_ADMIN_PUBLIC_KEY` identify the internal notifications app.
-- Read errors from `error.response.data.message` for display, and branch on `error.response.data.errorCode`, never on message text.
+- **Design:** `apps/frontend/DESIGN.md` is the contract (tokens, type, kit, motion). Read it before building UI; use the kit in `components/ui` and the tokens, never raw hex or the removed `theme-*` classes.
+- **Data:** every server call outside sign-in goes through RTK Query (`src/store/api/`, see its README). Add endpoints with `injectEndpoints` in the domain file, give them cache tags, and use the generated hooks in components. Default cache is 60 s (`CACHE_TIME`); the cache is reset on login, sign-up and logout. Only `loginUser`, `signupUser` and `getCurrentUser` stay as thunks in `authSlice`. Do not add new slices for server data.
+- Read errors with `getApiErrorMessage(error)` for display and branch on `getApiErrorCode(error)` (the server's `errorCode`), never on message text.
+- **Motion:** GSAP through `@/lib/gsap` and `useGSAP` with a `scope`; transforms and opacity only, a reduced-motion fallback, and no horizontal overflow at any width.
 - The frontend uses the `vibe-message` workspace package; it no longer vendors a copy of the SDK.
 - Verify with `npx nx build @vibe-message/frontend` and lint.
 

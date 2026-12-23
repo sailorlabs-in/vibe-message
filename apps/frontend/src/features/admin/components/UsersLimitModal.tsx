@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { User } from '@/types';
+import type { User } from '@/store/api';
 import { Button, Field, Input, Modal } from '@/components/ui';
 
 export type LimitKind = 'app' | 'cron';

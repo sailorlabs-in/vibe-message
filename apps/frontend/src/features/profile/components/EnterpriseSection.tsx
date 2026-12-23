@@ -2,19 +2,26 @@ import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { RiKeyLine, RiRefreshLine } from '@remixicon/react';
 import { useAuth } from '@/context/AuthContext';
-import { useAppDispatch } from '@/store/store';
-import { requestEnterpriseKey, shuffleEnterpriseKey } from '@/store/slices/authSlice';
+import {
+  getApiErrorCode,
+  getApiErrorMessage,
+  isCancelledError,
+  useGetMeQuery,
+  useRequestEnterpriseKeyMutation,
+  useShuffleEnterpriseKeyMutation,
+} from '@/store/api';
 import {
   Badge,
   Button,
   Callout,
   CodeBlock,
   ConfirmDialog,
-  CopyField,
   Panel,
   PanelBody,
   PanelHeader,
 } from '@/components/ui';
+import { PROFILE_ERROR_CODES } from '@/features/profile/utils/errorCodes';
+import { LicenseKeyField } from './LicenseKeyField';
 import { SectionFooter } from './SectionFooter';
 
 const envSnippet = (key: string) => `IS_SELF_HOSTED=true
@@ -23,37 +30,47 @@ DATABASE_URL=postgresql://user:pass@host:port/db
 REDIS_HOST=redis-host
 REDIS_PORT=6379`;
 
-/** Cloud only: request, show and rotate the self-hosted licence key. */
+/** Cloud only: request, show and rotate the self-hosted license key. */
 export const EnterpriseSection: React.FC = () => {
   const { user } = useAuth();
-  const dispatch = useAppDispatch();
-  const [requesting, setRequesting] = useState(false);
+  // Refresh the user when the section opens, so a key issued since sign-in shows up.
+  const { refetch: refetchMe } = useGetMeQuery();
+  const [requestKey, { isLoading: requesting }] = useRequestEnterpriseKeyMutation();
+  const [shuffleKey, { isLoading: rotating }] = useShuffleEnterpriseKeyMutation();
   const [rotateOpen, setRotateOpen] = useState(false);
-  const [rotating, setRotating] = useState(false);
+  const [shown, setShown] = useState(false);
 
   const key = user?.enterprise_key;
   const requested = !!user?.enterprise_key_requested;
 
   const onRequest = async () => {
-    setRequesting(true);
-    const result = await dispatch(requestEnterpriseKey());
-    setRequesting(false);
-    if (requestEnterpriseKey.fulfilled.match(result)) {
+    try {
+      await requestKey().unwrap();
       toast.success('Enterprise key requested');
-    } else {
-      toast.error(result.payload ?? 'Could not request an enterprise key. Try again.');
+    } catch (err) {
+      if (!isCancelledError(err)) {
+        toast.error(getApiErrorMessage(err, 'Could not request an enterprise key. Try again.'));
+      }
     }
   };
 
   const onRotate = async () => {
-    setRotating(true);
-    const result = await dispatch(shuffleEnterpriseKey());
-    setRotating(false);
-    if (shuffleEnterpriseKey.fulfilled.match(result)) {
+    try {
+      await shuffleKey().unwrap();
       setRotateOpen(false);
+      // Decode the new key in place so it can be copied straight away.
+      setShown(true);
       toast.success('License key rotated. Restart your self-hosted gateway with the new key.');
-    } else {
-      toast.error(result.payload ?? 'Could not rotate the license key. Try again.');
+    } catch (err) {
+      if (isCancelledError(err)) {
+        return;
+      }
+      if (getApiErrorCode(err) === PROFILE_ERROR_CODES.LICENSE_KEY_NOT_ASSIGNED) {
+        // The key was revoked meanwhile: pick up the current state.
+        setRotateOpen(false);
+        void refetchMe();
+      }
+      toast.error(getApiErrorMessage(err, 'Could not rotate the license key. Try again.'));
     }
   };
 
@@ -102,10 +119,10 @@ export const EnterpriseSection: React.FC = () => {
       {key && (
         <>
           <PanelBody className="space-y-5">
-            <CopyField
-              label="License key"
+            <LicenseKeyField
               value={key}
-              secret
+              shown={shown}
+              onShownChange={setShown}
               hint="Keep it private. Anyone with this key can start a licensed install."
             />
             <CodeBlock
@@ -127,7 +144,7 @@ export const EnterpriseSection: React.FC = () => {
 
       <ConfirmDialog
         open={rotateOpen}
-        onClose={() => setRotateOpen(false)}
+        onClose={() => !rotating && setRotateOpen(false)}
         onConfirm={onRotate}
         loading={rotating}
         title="Rotate license key?"

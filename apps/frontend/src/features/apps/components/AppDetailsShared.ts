@@ -1,3 +1,4 @@
+import { getApiErrorCode } from '@/store/api';
 import type { AppWithStats, User } from '@/types';
 
 /** The built-in app that delivers dashboard alerts. The gateway refuses edits, rotation and deletion. */
@@ -65,19 +66,20 @@ export function getAppPermissions(app: AppWithStats, user: User | null): AppPerm
   };
 }
 
-interface ApiErrorShape {
-  response?: { data?: { message?: unknown; errorCode?: unknown } };
+/** The app no longer exists (deleted, or a bad id in the URL). */
+export function isAppGoneError(error: unknown): boolean {
+  const code = getApiErrorCode(error);
+  return code === 'app.not-found' || code === 'common.not-found';
 }
 
-/** Message to show for a failed request: the API's own message when it sent one. */
-export function apiErrorMessage(error: unknown, fallback: string): string {
-  const message = (error as ApiErrorShape | null)?.response?.data?.message;
-  return typeof message === 'string' && message ? message : fallback;
-}
-
-/** Thunks reject with the API message as their payload. */
-export function rejectedMessage(payload: unknown, fallback: string): string {
-  return typeof payload === 'string' && payload ? payload : fallback;
+/** The caller's access to the app changed (role lowered, removed, or the app is protected). */
+export function isAppAccessError(error: unknown): boolean {
+  const code = getApiErrorCode(error);
+  return (
+    code === 'app.permission-denied' ||
+    code === 'app.viewer-forbidden' ||
+    code === 'app.internal-protected'
+  );
 }
 
 export function formatDateTime(value?: string | null): string {

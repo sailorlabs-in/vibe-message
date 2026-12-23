@@ -1,6 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import type { DripStepPayload } from '@/store/slices/dripSlice';
+import React, { useEffect, useRef, useState } from 'react';
+import type { DripStep } from '@/store/api';
 import { Button, Field, Input, Modal, NotificationCard, Textarea } from '@/components/ui';
+import { gsap, useGSAP, motion } from '@/lib/gsap';
+
+/** A step as the editor holds it (the server's step number is derived from its position). */
+export type DripStepPayload = Pick<DripStep, 'id' | 'dayDelay' | 'time' | 'title' | 'body'>;
 
 export interface DripStepEditorProps {
   open: boolean;
@@ -44,15 +48,36 @@ export const DripStepEditor: React.FC<DripStepEditorProps> = ({
   const [draft, setDraft] = useState<DripStepPayload | null>(step);
   const [dayText, setDayText] = useState(String(step?.dayDelay ?? 0));
   const [errors, setErrors] = useState<StepErrors>({});
+  const preview = useRef<HTMLDivElement>(null);
+  const shownTitle = useRef<string | null>(null);
 
   useEffect(() => {
     if (open && step) {
+      // Seed the wobble tracker so opening the dialog does not wobble the preview.
+      shownTitle.current = step.title;
       setDraft(step);
       setDayText(String(step.dayDelay));
       setErrors({});
     }
   }, [open, step]);
 
+  // The preview card wobbles gently as the title is typed (not when the dialog opens).
+  const title = draft?.title ?? '';
+  useGSAP(
+    () => {
+      const was = shownTitle.current;
+      shownTitle.current = title;
+      if (was === null || was === title || !preview.current || motion.reduced()) {
+        return;
+      }
+      gsap.fromTo(
+        preview.current,
+        { rotation: title.length % 2 === 0 ? 0.6 : -0.6, y: -2 },
+        { rotation: 0, y: 0, duration: 0.42, ease: 'back.out(2.6)', overwrite: 'auto' }
+      );
+    },
+    { dependencies: [title] }
+  );
   if (!draft) {
     return null;
   }
@@ -100,12 +125,14 @@ export const DripStepEditor: React.FC<DripStepEditorProps> = ({
     >
       <form id={formId} onSubmit={submit} noValidate className="space-y-5">
         <div className="rounded-panel bg-canvas p-4">
-          <NotificationCard
-            title={draft.title}
-            body={draft.body || (draft.title ? undefined : 'Your step message appears here.')}
-            appName={appName}
-            time={draft.time || 'now'}
-          />
+          <div ref={preview}>
+            <NotificationCard
+              title={draft.title}
+              body={draft.body || (draft.title ? undefined : 'Your step message appears here.')}
+              appName={appName}
+              time={draft.time || 'now'}
+            />
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">

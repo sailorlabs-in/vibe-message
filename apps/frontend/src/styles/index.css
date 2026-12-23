@@ -210,3 +210,43 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Syntax colours for CodeBlock (always dark ink, see components/ui/highlight.ts).
+   Outside @layer on purpose: the class names are built at runtime (`tk-${type}`),
+   so Tailwind would purge them from a layer. */
+.tk-keyword {
+  color: #a5b4ff;
+}
+.tk-string {
+  color: #7ddbab;
+}
+.tk-number,
+.tk-constant {
+  color: #ffbf69;
+}
+.tk-type,
+.tk-variable {
+  color: #7fe0d6;
+}
+.tk-function {
+  color: #8cc8ff;
+}
+.tk-property {
+  color: #d4dcea;
+}
+.tk-tag {
+  color: #ff9fb5;
+}
+.tk-attr {
+  color: #ffcf8a;
+}
+.tk-operator {
+  color: #93a1bc;
+}
+.tk-punct {
+  color: #6f7d99;
+}
+.tk-comment {
+  color: #7584a0;
+  font-style: italic;
+}

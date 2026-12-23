@@ -11,21 +11,6 @@ export interface PushPayload {
   silent?: boolean;
 }
 
-interface ApiErrorShape {
-  response?: { data?: { message?: unknown; errorCode?: unknown } };
-}
-
-/** The API's own message when it sent one, else the fallback. */
-export function pushErrorMessage(error: unknown, fallback: string): string {
-  const message = (error as ApiErrorShape | null)?.response?.data?.message;
-  return typeof message === 'string' && message ? message : fallback;
-}
-
-/** True when the request was cancelled by ApiRequest (a newer identical GET replaced it). */
-export function isCancelled(error: unknown): boolean {
-  return error instanceof Error && error.message === 'Request Cancelled';
-}
-
 export function formatPushDateTime(value?: string | Date | null): string {
   if (!value) {
     return 'Unknown';

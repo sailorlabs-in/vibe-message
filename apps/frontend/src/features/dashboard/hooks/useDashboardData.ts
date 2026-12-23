@@ -1,10 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
-import ApiRequest from '@/utils/ApiRequest';
+import { useCallback, useEffect, useMemo } from 'react';
+import { shallowEqual } from 'react-redux';
 import { useAppDispatch, useAppSelector } from '@/store/store';
-import { fetchApps } from '@/store/slices/appsSlice';
-import type { App, AppWithStats, Warning } from '@/types';
-import type { CronJob } from '@/features/cron-jobs/types';
-import { cronJobService } from '@/features/cron-jobs/utils/cronJobService';
+import {
+  appsApi,
+  CACHE_TIME,
+  getApiErrorMessage,
+  useGetAppsQuery,
+  useGetCronJobsQuery,
+  useGetMyWarningsQuery,
+  useGetPendingUsersCountQuery,
+  type App,
+  type CronJob,
+  type Warning,
+} from '@/store/api';
 
 /** Per-app counts come from GET /apps/:id; cap the fan-out for users with many apps. */
 export const STATS_APP_CAP = 25;
@@ -16,7 +24,10 @@ export interface AppCounts {
 
 export interface DashboardData {
   apps: App[];
+  /** True once the app list has arrived (cached or fresh). */
   appsLoaded: boolean;
+  /** True when the app list could not be loaded and nothing is cached. */
+  appsFailed: boolean;
   /** Counts per public app id, for the newest STATS_APP_CAP apps. Null while loading. */
   counts: Record<string, AppCounts> | null;
   totals: AppCounts | null;
@@ -26,87 +37,78 @@ export interface DashboardData {
   warnings: Warning[];
   /** Super admins only: users waiting for approval. Null when not loaded. */
   pendingUsers: number | null;
+  /** A background refetch of any dashboard query is in flight. */
+  isFetching: boolean;
+  /** Message for the first failed request (apps or cron jobs), or null. */
+  error: string | null;
+  /** Refetches every query that failed. */
+  retry: () => void;
 }
 
 const byNewest = (a: App, b: App) =>
   new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
 
+/**
+ * Everything the overview shows, from the RTK Query cache (60 s by default), so
+ * coming back to the dashboard within a minute costs no requests.
+ */
 export function useDashboardData(isSuperAdmin: boolean): DashboardData {
   const dispatch = useAppDispatch();
-  const rawApps = useAppSelector((state) => state.apps.apps);
-  const [appsLoaded, setAppsLoaded] = useState(false);
-  const [counts, setCounts] = useState<Record<string, AppCounts> | null>(null);
-  const [cronJobs, setCronJobs] = useState<CronJob[] | null>(null);
-  const [cronJobsFailed, setCronJobsFailed] = useState(false);
-  const [warnings, setWarnings] = useState<Warning[]>([]);
-  const [pendingUsers, setPendingUsers] = useState<number | null>(null);
+  const appsQuery = useGetAppsQuery();
+  const cronQuery = useGetCronJobsQuery();
+  const warningsQuery = useGetMyWarningsQuery();
+  const pendingQuery = useGetPendingUsersCountQuery(undefined, { skip: !isSuperAdmin });
 
   const apps = useMemo(
-    () => (Array.isArray(rawApps) ? [...rawApps].sort(byNewest) : []),
-    [rawApps]
+    () => (appsQuery.data ? [...appsQuery.data].sort(byNewest) : []),
+    [appsQuery.data]
   );
+  const appsLoaded = appsQuery.data !== undefined;
+  const appsFailed = appsQuery.isError && !appsLoaded;
 
-  useEffect(() => {
-    let alive = true;
-    // `alive` drops results of a request superseded by a re-run of this effect.
-    dispatch(fetchApps()).then(() => alive && setAppsLoaded(true));
-
-    cronJobService
-      .getCronJobs()
-      .then((jobs) => alive && setCronJobs(Array.isArray(jobs) ? jobs : []))
-      .catch(() => alive && setCronJobsFailed(true));
-
-    ApiRequest('/apps/user/warnings', 'get')
-      .then((res) => alive && setWarnings(Array.isArray(res?.data) ? res.data : []))
-      .catch(() => undefined);
-
-    if (isSuperAdmin) {
-      ApiRequest('/admin/users?status=PENDING', 'get')
-        .then((res) => alive && setPendingUsers(Array.isArray(res?.data) ? res.data.length : 0))
-        .catch(() => undefined);
-    }
-
-    return () => {
-      alive = false;
-    };
-  }, [dispatch, isSuperAdmin]);
-
-  // Device and notification counts for the newest apps.
+  // Device and notification counts for the newest apps: one cached GET /apps/:id each.
   const statsKey = apps
     .slice(0, STATS_APP_CAP)
     .map((a) => a.public_app_id)
     .join(',');
+  const statIds = useMemo(() => (statsKey ? statsKey.split(',') : []), [statsKey]);
 
   useEffect(() => {
     if (!appsLoaded) {
       return;
     }
-    const ids = statsKey ? statsKey.split(',') : [];
-    if (ids.length === 0) {
-      setCounts({});
-      return;
+    // Same rule as the hooks: reuse a cached detail, refetch it when older than 60 s.
+    const subscriptions = statIds.map((id) =>
+      dispatch(appsApi.endpoints.getApp.initiate(id, { forceRefetch: CACHE_TIME.DEFAULT }))
+    );
+    return () => subscriptions.forEach((s) => s.unsubscribe());
+  }, [dispatch, appsLoaded, statIds]);
+
+  const statSelectors = useMemo(
+    () => statIds.map((id) => appsApi.endpoints.getApp.select(id)),
+    [statIds]
+  );
+  // Each memoized selector returns the same object until its entry changes.
+  const statResults = useAppSelector(
+    (state) => statSelectors.map((select) => select(state)),
+    shallowEqual
+  );
+
+  const counts = useMemo(() => {
+    if (!appsLoaded || statResults.some((r) => r.data === undefined && !r.isError)) {
+      return null;
     }
-    let alive = true;
-    Promise.allSettled(ids.map((id) => ApiRequest(`/apps/${id}`, 'get'))).then((results) => {
-      if (!alive) {
-        return;
+    const next: Record<string, AppCounts> = {};
+    statResults.forEach((r, i) => {
+      if (r.data) {
+        next[statIds[i]] = {
+          devices: Number(r.data.device_count) || 0,
+          notifications: Number(r.data.notification_count) || 0,
+        };
       }
-      const next: Record<string, AppCounts> = {};
-      results.forEach((r, i) => {
-        if (r.status === 'fulfilled' && r.value?.data) {
-          const app = r.value.data as AppWithStats;
-          next[ids[i]] = {
-            devices: Number(app.device_count) || 0,
-            notifications: Number(app.notification_count) || 0,
-          };
-        }
-      });
-      setCounts(next);
     });
-    return () => {
-      alive = false;
-    };
-  }, [appsLoaded, statsKey]);
+    return next;
+  }, [appsLoaded, statResults, statIds]);
 
   const totals = useMemo(() => {
     if (!counts) {
@@ -121,14 +123,51 @@ export function useDashboardData(isSuperAdmin: boolean): DashboardData {
     );
   }, [counts]);
 
+  const cronJobsFailed = cronQuery.isError && cronQuery.data === undefined;
+
+  const error = appsFailed
+    ? getApiErrorMessage(appsQuery.error, 'Could not load your apps.')
+    : cronJobsFailed
+      ? getApiErrorMessage(cronQuery.error, 'Could not load your cron jobs.')
+      : null;
+
+  const { refetch: refetchApps } = appsQuery;
+  const { refetch: refetchCron } = cronQuery;
+  const retry = useCallback(() => {
+    if (appsFailed) {
+      refetchApps();
+    }
+    if (cronJobsFailed) {
+      refetchCron();
+    }
+    statResults.forEach((r, i) => {
+      if (r.isError) {
+        dispatch(
+          appsApi.endpoints.getApp.initiate(statIds[i], { subscribe: false, forceRefetch: true })
+        );
+      }
+    });
+  }, [appsFailed, cronJobsFailed, refetchApps, refetchCron, statResults, statIds, dispatch]);
+
+  const isFetching =
+    appsQuery.isFetching ||
+    cronQuery.isFetching ||
+    warningsQuery.isFetching ||
+    (isSuperAdmin && pendingQuery.isFetching) ||
+    statResults.some((r) => r.isLoading);
+
   return {
     apps,
     appsLoaded,
+    appsFailed,
     counts,
     totals,
-    cronJobs,
+    cronJobs: cronQuery.data ?? null,
     cronJobsFailed,
-    warnings,
-    pendingUsers,
+    warnings: warningsQuery.data ?? [],
+    pendingUsers: isSuperAdmin ? (pendingQuery.data ?? null) : null,
+    isFetching,
+    error,
+    retry,
   };
 }

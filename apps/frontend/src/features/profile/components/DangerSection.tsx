@@ -3,8 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { RiDeleteBinLine } from '@remixicon/react';
 import { useAuth } from '@/context/AuthContext';
-import { useAppDispatch } from '@/store/store';
-import { deleteUserAccount } from '@/store/slices/authSlice';
+import {
+  getApiErrorCode,
+  getApiErrorMessage,
+  isCancelledError,
+  useDeleteAccountMutation,
+} from '@/store/api';
 import {
   Button,
   ConfirmDialog,
@@ -14,35 +18,43 @@ import {
   PanelBody,
   PanelHeader,
 } from '@/components/ui';
+import { PROFILE_ERROR_CODES } from '@/features/profile/utils/errorCodes';
 import { SectionFooter } from './SectionFooter';
 
 /** Self-service account deletion (not offered to super admins). */
 export const DangerSection: React.FC = () => {
-  const { user, logout } = useAuth();
-  const dispatch = useAppDispatch();
+  const { user } = useAuth();
   const navigate = useNavigate();
+  const [deleteAccount, { isLoading: deleting }] = useDeleteAccountMutation();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
-  const [deleting, setDeleting] = useState(false);
 
   const expected = user?.email ?? '';
   const confirmed = !!expected && typed.trim().toLowerCase() === expected.toLowerCase();
 
   const close = () => {
+    if (deleting) {
+      return;
+    }
     setOpen(false);
     setTyped('');
   };
 
   const onDelete = async () => {
-    setDeleting(true);
-    const result = await dispatch(deleteUserAccount());
-    setDeleting(false);
-    if (deleteUserAccount.fulfilled.match(result)) {
+    try {
+      // On success the mutation ends the session (token removed, API cache reset).
+      await deleteAccount().unwrap();
       toast.success('Account deleted');
-      logout();
-      navigate('/');
-    } else {
-      toast.error(result.payload ?? 'Could not delete your account. Try again.');
+      navigate('/', { replace: true });
+    } catch (err) {
+      if (isCancelledError(err)) {
+        return;
+      }
+      if (getApiErrorCode(err) === PROFILE_ERROR_CODES.SUPER_ADMIN_SELF_DELETE) {
+        setOpen(false);
+        setTyped('');
+      }
+      toast.error(getApiErrorMessage(err, 'Could not delete your account. Try again.'));
     }
   };
 

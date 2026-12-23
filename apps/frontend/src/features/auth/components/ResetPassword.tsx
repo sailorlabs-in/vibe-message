@@ -1,13 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { RiArrowLeftLine } from '@remixicon/react';
 import { Button, ButtonLink, Callout, Field } from '@/components/ui';
 import { useSystem } from '@/context/SystemContext';
-import { useAppDispatch, useAppSelector } from '@/store/store';
-import { clearError, resetPassword } from '@/store/slices/authSlice';
+import { getApiErrorMessage, isCancelledError, useResetPasswordMutation } from '@/store/api';
 import { AuthHeader, AuthLink } from './AuthHeader';
 import { PasswordInput } from './PasswordInput';
-import { useShake } from '@/features/auth/hooks/useAuthMotion';
+import { useAuthEntrance, useShake } from '@/features/auth/hooks/useAuthMotion';
 import {
   RESET_PASSWORD_MIN,
   validateConfirm,
@@ -25,23 +24,18 @@ export const ResetPassword: React.FC = () => {
   const token = searchParams.get('token') ?? '';
 
   const navigate = useNavigate();
-  const dispatch = useAppDispatch();
-  const { loading, error } = useAppSelector((state) => state.auth);
   const { hideForgotPassword } = useSystem();
+  const [submitNewPassword, { isLoading, error }] = useResetPasswordMutation();
 
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errors, setErrors] = useState<ResetErrors>({});
-  const [attempted, setAttempted] = useState(false);
   const { ref: submitRef, shake } = useShake();
-
-  useEffect(() => {
-    dispatch(clearError());
-  }, [dispatch]);
+  const screenRef = useAuthEntrance(token ? 'form' : 'missing-token');
 
   if (!token) {
     return (
-      <>
+      <div ref={screenRef}>
         <AuthHeader title="This reset link is incomplete">
           The link is missing its token. Open the newest reset email and use the full link, or
           request a new one.
@@ -53,7 +47,7 @@ export const ResetPassword: React.FC = () => {
         ) : (
           <ButtonLink to="/forgot-password">Request a new link</ButtonLink>
         )}
-      </>
+      </div>
     );
   }
 
@@ -68,26 +62,30 @@ export const ResetPassword: React.FC = () => {
       shake();
       return;
     }
-    setAttempted(true);
-    const result = await dispatch(resetPassword({ token, newPassword }));
-    if (resetPassword.fulfilled.match(result)) {
+    try {
+      await submitNewPassword({ token, newPassword }).unwrap();
       const state: AuthLocationState = { passwordResetSuccess: true };
       navigate('/login', { state });
-    } else {
-      shake();
+    } catch (err) {
+      if (!isCancelledError(err)) {
+        shake();
+      }
     }
   };
 
   return (
-    <>
+    <div ref={screenRef}>
       <AuthHeader title="Set new password">
         Choose a password you do not use anywhere else. The reset link stops working once it is set.
       </AuthHeader>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
-        {attempted && error && (
+        {error && !isCancelledError(error) && (
           <Callout tone="bad" title="Could not set your password">
-            {error}
+            {getApiErrorMessage(
+              error,
+              'Could not set your password. Request a new link and try again.'
+            )}
           </Callout>
         )}
 
@@ -130,7 +128,7 @@ export const ResetPassword: React.FC = () => {
         </Field>
 
         <div ref={submitRef} className="pt-1">
-          <Button type="submit" size="lg" loading={loading} className="w-full">
+          <Button type="submit" size="lg" loading={isLoading} className="w-full">
             Set new password
           </Button>
         </div>
@@ -146,6 +144,6 @@ export const ResetPassword: React.FC = () => {
           <AuthLink to="/login">Back to sign in</AuthLink>
         </p>
       </div>
-    </>
+    </div>
   );
 };

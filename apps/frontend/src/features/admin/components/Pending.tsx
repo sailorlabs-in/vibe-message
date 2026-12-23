@@ -6,9 +6,10 @@ import { Badge, Button } from '@/components/ui';
 import { useSystem } from '@/context/SystemContext';
 import { useAppDispatch, useAppSelector } from '@/store/store';
 import { logoutUser } from '@/store/slices/authSlice';
-import ApiRequest from '@/utils/ApiRequest';
+import { getApiErrorMessage, isCancelledError, useResendVerificationMutation } from '@/store/api';
 import { AuthHeader } from '@/features/auth/components/AuthHeader';
-import { apiErrorMessage } from '@/features/auth/utils/authForm';
+import { SuccessMark } from '@/features/auth/components/SuccessMark';
+import { useAuthEntrance } from '@/features/auth/hooks/useAuthMotion';
 
 const RESENT_COOLDOWN_MS = 5000;
 
@@ -23,9 +24,20 @@ export const Pending: React.FC = () => {
   const { user } = useAppSelector((state) => state.auth);
   const { hideEmailVerification } = useSystem();
 
-  const [resending, setResending] = useState(false);
+  const [resendVerification, { isLoading: resending }] = useResendVerificationMutation();
   const [resent, setResent] = useState(false);
   const resentTimer = useRef<number>();
+
+  const isApproved = !!user && (user.status === 'APPROVED' || user.role === 'SUPER_ADMIN');
+  const view =
+    user?.status === 'BANNED'
+      ? 'banned'
+      : isApproved
+        ? 'approved'
+        : hideEmailVerification
+          ? 'approval'
+          : 'verify';
+  const screenRef = useAuthEntrance(view);
 
   useEffect(() => () => window.clearTimeout(resentTimer.current), []);
 
@@ -38,17 +50,16 @@ export const Pending: React.FC = () => {
     if (!user?.email) {
       return;
     }
-    setResending(true);
     try {
-      await ApiRequest('/auth/resend-verification', 'post', { email: user.email }, false);
+      await resendVerification({ email: user.email }).unwrap();
       setResent(true);
       toast.success('Verification email sent');
       window.clearTimeout(resentTimer.current);
       resentTimer.current = window.setTimeout(() => setResent(false), RESENT_COOLDOWN_MS);
     } catch (err: unknown) {
-      toast.error(apiErrorMessage(err, 'Could not send the verification email. Try again.'));
-    } finally {
-      setResending(false);
+      if (!isCancelledError(err)) {
+        toast.error(getApiErrorMessage(err, 'Could not send the verification email. Try again.'));
+      }
     }
   };
 
@@ -58,27 +69,25 @@ export const Pending: React.FC = () => {
     </Button>
   );
 
-  if (user?.status === 'BANNED') {
+  if (view === 'banned') {
     return (
-      <>
+      <div ref={screenRef}>
         <Badge tone="bad" dot className="mb-4">
           Banned
         </Badge>
         <AuthHeader title="This account is suspended">
-          An administrator suspended <Email value={user.email} />. You cannot open the dashboard or
+          An administrator suspended <Email value={user?.email} />. You cannot open the dashboard or
           send notifications. If you think this is a mistake, contact the administrator.
         </AuthHeader>
         {signOutButton('secondary')}
-      </>
+      </div>
     );
   }
 
-  if (user && (user.status === 'APPROVED' || user.role === 'SUPER_ADMIN')) {
+  if (view === 'approved') {
     return (
-      <>
-        <Badge tone="ok" dot className="mb-4">
-          Approved
-        </Badge>
+      <div ref={screenRef}>
+        <SuccessMark />
         <AuthHeader title="Your account is approved">
           Sign in again to open your dashboard. Your current session was created before the
           approval.
@@ -86,13 +95,13 @@ export const Pending: React.FC = () => {
         <Button size="lg" className="w-full" onClick={signOut}>
           Sign in again
         </Button>
-      </>
+      </div>
     );
   }
 
-  if (hideEmailVerification) {
+  if (view === 'approval') {
     return (
-      <>
+      <div ref={screenRef}>
         <Badge tone="signal" dot className="mb-4">
           Pending approval
         </Badge>
@@ -101,12 +110,12 @@ export const Pending: React.FC = () => {
           <Email value={user?.email} /> once yours is approved. Then sign in again.
         </AuthHeader>
         {signOutButton('secondary')}
-      </>
+      </div>
     );
   }
 
   return (
-    <>
+    <div ref={screenRef}>
       <Badge tone="signal" dot className="mb-4">
         Pending verification
       </Badge>
@@ -133,7 +142,7 @@ export const Pending: React.FC = () => {
         Already verified? Sign out, then sign in again to open your dashboard. No email? Check your
         spam folder before resending.
       </p>
-    </>
+    </div>
   );
 };
 

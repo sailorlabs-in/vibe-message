@@ -22,7 +22,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   const hasToken = typeof window !== 'undefined' && !!localStorage.getItem('token');
 
   if (!user && (loading || hasToken)) {
-    return <LoadingBlock label="Checking your session" className="min-h-screen" />;
+    return <LoadingBlock label="Checking your session" className="min-h-screen" size="lg" />;
   }
 
   if (!user) {

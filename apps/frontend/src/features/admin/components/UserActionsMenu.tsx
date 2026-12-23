@@ -13,7 +13,7 @@ import {
   RiStackLine,
   RiTimerLine,
 } from '@remixicon/react';
-import type { User, UserRole } from '@/types';
+import type { User, UserRole } from '@/store/api';
 import { IconButton, Menu, type MenuItem } from '@/components/ui';
 
 export interface UserActionHandlers {

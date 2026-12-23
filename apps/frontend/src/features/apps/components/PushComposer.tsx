@@ -1,8 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { RiSendPlaneLine, RiTimeLine } from '@remixicon/react';
-import ApiRequest from '@/utils/ApiRequest';
-import { useAppSelector } from '@/store/store';
+import {
+  getApiErrorMessage,
+  useGetAppQuery,
+  useGetAppSubscribersQuery,
+  useSendPushMutation,
+  type SendPushRequest,
+} from '@/store/api';
 import {
   Button,
   Callout,
@@ -15,14 +20,7 @@ import {
 } from '@/components/ui';
 import { PushPreview, type PushReceipt } from './PushPreview';
 import { PushIconPicker, type PushIconMode } from './PushIconPicker';
-import {
-  formatPushDateTime,
-  isCancelled,
-  isHttpUrl,
-  parseUserIds,
-  pushErrorMessage,
-  relativeTime,
-} from './PushUtils';
+import { formatPushDateTime, isHttpUrl, parseUserIds, relativeTime } from './PushUtils';
 
 interface PushComposerProps {
   appId: string;
@@ -33,24 +31,7 @@ type DeliveryMode = 'immediate' | 'scheduled';
 type TimezoneMode = 'local' | 'utc';
 type FieldKey = 'title' | 'icon' | 'image' | 'clickAction' | 'customData' | 'userIds' | 'schedule';
 
-interface DeviceRow {
-  external_user_id: string;
-  is_active: boolean;
-}
-
-interface PushRequestBody {
-  notification: {
-    title: string;
-    body?: string;
-    icon?: string;
-    image?: string;
-    click_action?: string;
-    data?: unknown;
-    silent?: boolean;
-  };
-  targets?: { externalUserIds: string[] };
-  scheduledAt?: string;
-}
+type PushRequestBody = SendPushRequest;
 
 const today = () => new Date().toLocaleDateString('en-CA');
 const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'your time zone';
@@ -81,11 +62,14 @@ const SectionTitle: React.FC<{ title: string; description?: string }> = ({
 );
 
 export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
-  const { selectedApp } = useAppSelector((state) => state.apps);
-  const appName = selectedApp?.name || 'Vibe Message';
-  const isViewer = selectedApp?.currentUserRole === 'viewer';
+  const { data: app } = useGetAppQuery(appId);
+  const appName = app?.name || 'Vibe Message';
+  const isViewer = app?.currentUserRole === 'viewer';
 
-  const [loading, setLoading] = useState(false);
+  // Reach is a hint only: if the device list fails, the composer still works.
+  const { data: devices } = useGetAppSubscribersQuery(appId);
+  const [sendPush, { isLoading: loading }] = useSendPushMutation();
+
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [iconMode, setIconMode] = useState<PushIconMode>('none');
@@ -102,25 +86,8 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
   const [timezoneMode, setTimezoneMode] = useState<TimezoneMode>('local');
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [receipt, setReceipt] = useState<PushReceipt | null>(null);
-  const [devices, setDevices] = useState<DeviceRow[] | null>(null);
 
   const disabled = isViewer || loading;
-
-  const loadDevices = useCallback(async () => {
-    try {
-      const res = await ApiRequest(`/apps/${appId}/subscribers`, 'get');
-      setDevices(Array.isArray(res?.data) ? res.data : []);
-    } catch (error) {
-      // Reach is a hint only; the composer works without it.
-      if (!isCancelled(error)) {
-        setDevices(null);
-      }
-    }
-  }, [appId]);
-
-  useEffect(() => {
-    loadDevices();
-  }, [loadDevices]);
 
   const ids = useMemo(() => parseUserIds(userIds), [userIds]);
   const reach = useMemo(() => {
@@ -246,7 +213,7 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
         icon: iconValue || undefined,
         image: image.trim() || undefined,
         click_action: click || undefined,
-        data: parsedData,
+        data: parsedData as PushRequestBody['notification']['data'],
         silent: silent || undefined,
       },
     };
@@ -284,8 +251,7 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
     const audience = targetType === 'all' ? null : ids;
 
     try {
-      setLoading(true);
-      await ApiRequest(`/apps/${appId}/push`, 'post', result.body);
+      await sendPush({ appId, body: result.body }).unwrap();
 
       if (scheduledFor) {
         toast.success(`Notification scheduled for ${formatPushDateTime(scheduledFor)}`);
@@ -294,6 +260,7 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
           kind: 'scheduled',
           headline: `Scheduled for ${formatPushDateTime(scheduledFor)}`,
           detail: `Sends ${relativeTime(scheduledFor)}. Find it in the Scheduled tab.`,
+          count: null,
           snapshot,
         });
       } else {
@@ -302,12 +269,14 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
         setReceipt({
           id: Date.now(),
           kind: 'sent',
+          // `{n}` counts up from 0 in the receipt.
           headline:
             n === null
               ? audience
-                ? `Sent to ${audience.length} user${audience.length === 1 ? '' : 's'}`
+                ? `Sent to {n} user${audience.length === 1 ? '' : 's'}`
                 : 'Sent to all devices'
-              : `Sent to ${n} device${n === 1 ? '' : 's'}`,
+              : `Sent to {n} device${n === 1 ? '' : 's'}`,
+          count: n === null ? (audience ? audience.length : null) : n,
           detail:
             n === 0
               ? 'No active device matched. Register one with the SDK, then send again.'
@@ -317,9 +286,7 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
       }
       resetForm();
     } catch (error) {
-      toast.error(pushErrorMessage(error, 'Failed to send push notification'));
-    } finally {
-      setLoading(false);
+      toast.error(getApiErrorMessage(error, 'Failed to send push notification'));
     }
   };
 

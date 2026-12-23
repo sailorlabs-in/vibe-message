@@ -2,9 +2,8 @@ import type { ReactNode } from 'react';
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { initNotificationClient } from 'vibe-message';
 import toast from 'react-hot-toast';
-import { useAppDispatch, useAppSelector } from '@/store/store';
-import { fetchApps } from '@/store/slices/appsSlice';
-import { api } from '@/utils/api';
+import { useAppSelector } from '@/store/store';
+import { useLazyGetInternalAppCredentialsQuery } from '@/store/api';
 import { API_BASE_URL } from '@/constants/config';
 import { RiCloseLine } from '@remixicon/react';
 import { NotificationCard } from '@/components/ui/NotificationCard';
@@ -29,9 +28,9 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
   const initializingRef = useRef(false);
   const initializedRef = useRef(false);
   const clientRef = useRef<any>(null);
-  const dispatch = useAppDispatch();
   const { user, token } = useAppSelector((state) => state.auth);
-  const { apps } = useAppSelector((state) => state.apps);
+  // Public credentials of the internal "Admin Panel Notifications" app (long RTK Query cache).
+  const [loadInternalAppCredentials] = useLazyGetInternalAppCredentialsQuery();
 
   // Load registration state from localStorage on mount
   useEffect(() => {
@@ -61,13 +60,6 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
     }
   }, []);
 
-  // Fetch apps when user logs in
-  useEffect(() => {
-    if (user && (apps?.length ?? 0) === 0) {
-      dispatch(fetchApps());
-    }
-  }, [user, apps?.length, dispatch]);
-
   const initializeNotifications = useCallback(async () => {
     if (!user || initializingRef.current) {
       return;
@@ -95,12 +87,12 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
       'sk_CxGjzk_My2wSWx6m_4gGMFRcd1SpBGZXzRZ-Pny8Annevi2vQxNJf5iKLbDHZP3T';
 
     // Always fetch system app credentials for admin panel notifications
+    // (served from the RTK Query cache when it is fresh).
     try {
-      const response = await api.get('/apps/system/public');
-      const data = response.data;
-      if (data.success) {
-        appId = data.data.public_app_id;
-        publicKey = data.data.public_key;
+      const credentials = await loadInternalAppCredentials(undefined, true).unwrap();
+      if (credentials?.public_app_id && credentials?.public_key) {
+        appId = credentials.public_app_id;
+        publicKey = credentials.public_key;
       }
     } catch (error) {
       console.error('Failed to fetch system app credentials:', error);
@@ -235,7 +227,7 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
     }
 
     initializingRef.current = false;
-  }, [user, apps?.length]);
+  }, [user, loadInternalAppCredentials]);
 
   const unregisterNotifications = useCallback(async () => {
     if (!clientRef.current || !user) {
@@ -262,16 +254,11 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
 
   // Auto-initialize when permission is granted and user is logged in
   useEffect(() => {
-    if (
-      user &&
-      permissionStatus === 'granted' &&
-      !initializedRef.current &&
-      ((apps?.length ?? 0) > 0 || token)
-    ) {
+    if (user && permissionStatus === 'granted' && !initializedRef.current && token) {
       initializedRef.current = true;
       initializeNotifications();
     }
-  }, [user, permissionStatus, apps?.length, token]);
+  }, [user, permissionStatus, token, initializeNotifications]);
 
   const requestPermission = useCallback(async () => {
     try {

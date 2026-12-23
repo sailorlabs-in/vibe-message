@@ -1,6 +1,15 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Badge, ButtonLink, Panel, PanelHeader, Skeleton, StatusBadge } from '@/components/ui';
+import {
+  Badge,
+  ButtonLink,
+  CountUp,
+  Panel,
+  PanelHeader,
+  Skeleton,
+  StatusBadge,
+} from '@/components/ui';
+import { gsap, useGSAP, DUR, EASE, motion } from '@/lib/gsap';
 import { cn } from '@/utils/cn';
 import type { User } from '@/types';
 
@@ -12,6 +21,35 @@ const UsageMeter: React.FC<{
   limit: number | null;
   to: string;
 }> = ({ label, used, limit, to }) => {
+  const bar = useRef<HTMLDivElement>(null);
+  const filled = useRef(false);
+  const ratio = limit && typeof used === 'number' ? Math.min(1, used / limit) : 0;
+  const ready = typeof used === 'number';
+
+  // The meter fills from 0 the first time its number arrives; later changes glide.
+  useGSAP(
+    () => {
+      if (!bar.current || !ready) {
+        return;
+      }
+      if (filled.current) {
+        gsap.to(bar.current, { scaleX: ratio, duration: DUR.enter, ease: EASE.out });
+        return;
+      }
+      filled.current = true;
+      if (motion.reduced()) {
+        gsap.set(bar.current, { scaleX: ratio });
+        return;
+      }
+      gsap.fromTo(
+        bar.current,
+        { scaleX: 0 },
+        { scaleX: ratio, duration: 0.8, ease: 'power3.out', delay: 0.25 }
+      );
+    },
+    { dependencies: [ratio, ready] }
+  );
+
   if (used === 'error') {
     return (
       <div className="flex items-baseline justify-between gap-3 px-5 py-4">
@@ -22,7 +60,6 @@ const UsageMeter: React.FC<{
       </div>
     );
   }
-  const ratio = limit && used !== null ? Math.min(1, used / limit) : 0;
   const tone = ratio >= 1 ? 'bg-bad' : ratio >= 0.8 ? 'bg-signal' : 'bg-primary';
   return (
     <div className="px-5 py-4">
@@ -55,8 +92,9 @@ const UsageMeter: React.FC<{
           aria-valuenow={used ?? 0}
         >
           <div
-            className={cn('h-full origin-left rounded-full', tone)}
-            style={{ transform: `scaleX(${ratio})` }}
+            ref={bar}
+            className={cn('h-full origin-left rounded-full transition-colors', tone)}
+            style={{ transform: 'scaleX(0)' }}
           />
         </div>
       )}
@@ -71,7 +109,7 @@ const UsageMeter: React.FC<{
 export const DashboardUsage: React.FC<{
   user: User;
   isSelfHosted: boolean;
-  ownedApps: number | null;
+  ownedApps: number | null | 'error';
   cronJobs: number | null | 'error';
 }> = ({ user, isSelfHosted, ownedApps, cronJobs }) => (
   <Panel>
@@ -163,14 +201,13 @@ export const DashboardAdmin: React.FC<{ pendingUsers: number | null }> = ({ pend
         {pendingUsers === null ? (
           <Skeleton className="h-5 w-8" />
         ) : (
-          <span
+          <CountUp
+            value={pendingUsers}
             className={cn(
-              'tabular text-lg font-extrabold',
+              'text-lg font-extrabold',
               pendingUsers > 0 ? 'text-signal-ink' : 'text-ink'
             )}
-          >
-            {pendingUsers}
-          </span>
+          />
         )}
       </div>
       <ButtonLink

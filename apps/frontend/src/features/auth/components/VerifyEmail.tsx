@@ -1,13 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { RiCheckboxCircleLine } from '@remixicon/react';
-import { ButtonLink, Callout, Spinner } from '@/components/ui';
+import { ButtonLink, Callout, DispatchLoader } from '@/components/ui';
 import { useAppDispatch } from '@/store/store';
 import { logoutUser } from '@/store/slices/authSlice';
-import ApiRequest from '@/utils/ApiRequest';
+import { getApiErrorMessage, useVerifyEmailMutation } from '@/store/api';
 import { AuthHeader } from './AuthHeader';
-import { useSwapFade } from '@/features/auth/hooks/useAuthMotion';
-import { apiErrorMessage } from '@/features/auth/utils/authForm';
+import { SuccessMark } from './SuccessMark';
+import { useAuthEntrance } from '@/features/auth/hooks/useAuthMotion';
 
 type VerifyStatus = 'checking' | 'verified' | 'failed';
 
@@ -15,12 +14,13 @@ export const VerifyEmail: React.FC = () => {
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token');
   const dispatch = useAppDispatch();
+  const [verifyEmail] = useVerifyEmailMutation();
 
   const [status, setStatus] = useState<VerifyStatus>(token ? 'checking' : 'failed');
   const [errorMessage, setErrorMessage] = useState(
     token ? '' : 'This link is missing its verification token. Open the full link from the email.'
   );
-  const swapRef = useSwapFade(status);
+  const screenRef = useAuthEntrance(status);
   // Verification tokens are single-use: never send the same one twice.
   const sentFor = useRef<string | null>(null);
 
@@ -32,7 +32,8 @@ export const VerifyEmail: React.FC = () => {
     setStatus('checking');
     setErrorMessage('');
 
-    ApiRequest('/auth/verify-email', 'post', { token }, false)
+    verifyEmail({ token })
+      .unwrap()
       .then(() => {
         // Account status lives in the JWT. Drop any session in this browser so the next
         // sign-in carries the approved status.
@@ -42,18 +43,18 @@ export const VerifyEmail: React.FC = () => {
         setStatus('verified');
       })
       .catch((err: unknown) => {
-        setErrorMessage(apiErrorMessage(err, 'Verification failed. The link may have expired.'));
+        setErrorMessage(getApiErrorMessage(err, 'Verification failed. The link may have expired.'));
         setStatus('failed');
       });
-  }, [token, dispatch]);
+  }, [token, dispatch, verifyEmail]);
 
   return (
-    <div ref={swapRef}>
+    <div ref={screenRef}>
       {status === 'checking' && (
         <>
           <AuthHeader title="Verifying your email">This takes a second.</AuthHeader>
-          <div className="flex items-center gap-3 text-sm text-ink-muted">
-            <Spinner size={18} label="Verifying your email" />
+          <div className="flex flex-col items-start gap-3 text-sm text-ink-muted">
+            <DispatchLoader size="sm" label="Verifying your email" />
             <span>Checking your link…</span>
           </div>
         </>
@@ -61,9 +62,7 @@ export const VerifyEmail: React.FC = () => {
 
       {status === 'verified' && (
         <>
-          <span className="mb-5 inline-flex h-11 w-11 items-center justify-center rounded-panel bg-ok-soft text-ok">
-            <RiCheckboxCircleLine size={22} aria-hidden />
-          </span>
+          <SuccessMark />
           <AuthHeader title="Email verified">
             Your account is active. Sign in to open your dashboard and create your first app.
           </AuthHeader>

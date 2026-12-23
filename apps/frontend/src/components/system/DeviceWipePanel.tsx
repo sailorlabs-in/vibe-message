@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { RiSmartphoneLine } from '@remixicon/react';
-import { useAppDispatch } from '@/store/store';
-import { unregisterAllSystemDevices } from '@/store/slices/adminSlice';
+import {
+  getApiErrorMessage,
+  isCancelledError,
+  useUnregisterAllSystemDevicesMutation,
+} from '@/store/api';
 import {
   Button,
   ConfirmDialog,
@@ -22,10 +25,9 @@ const PHRASE = 'unregister all devices';
  * Guarded by a typed confirmation phrase.
  */
 export const DeviceWipePanel: React.FC<{ className?: string }> = ({ className }) => {
-  const dispatch = useAppDispatch();
+  const [unregisterAll, { isLoading: running }] = useUnregisterAllSystemDevicesMutation();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
-  const [running, setRunning] = useState(false);
 
   const close = () => {
     if (running) {
@@ -36,15 +38,16 @@ export const DeviceWipePanel: React.FC<{ className?: string }> = ({ className })
   };
 
   const onConfirm = async () => {
-    setRunning(true);
-    const result = await dispatch(unregisterAllSystemDevices());
-    setRunning(false);
-    if (unregisterAllSystemDevices.fulfilled.match(result)) {
+    try {
+      // Invalidates every cached subscriber list and app (device counts) on success.
+      await unregisterAll().unwrap();
       setOpen(false);
       setTyped('');
       toast.success('All devices unregistered');
-    } else {
-      toast.error(result.payload ?? 'Could not unregister the devices. Try again.');
+    } catch (err) {
+      if (!isCancelledError(err)) {
+        toast.error(getApiErrorMessage(err, 'Could not unregister the devices. Try again.'));
+      }
     }
   };
 

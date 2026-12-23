@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useRef } from 'react';
+import { gsap, useGSAP, motion } from '@/lib/gsap';
 import { cn } from '@/utils/cn';
 
 /**
@@ -24,10 +25,43 @@ export const THead: React.FC<React.HTMLAttributes<HTMLTableSectionElement>> = ({
   ...rest
 }) => <thead className={cn('border-b border-line bg-canvas/60', className)} {...rest} />;
 
+/**
+ * Table body. The first time it renders rows (data arrived), they stagger in.
+ * Rows added later are left to the screen (e.g. a "created" highlight).
+ */
 export const TBody: React.FC<React.HTMLAttributes<HTMLTableSectionElement>> = ({
   className,
   ...rest
-}) => <tbody className={cn('divide-y divide-line', className)} {...rest} />;
+}) => {
+  const ref = useRef<HTMLTableSectionElement>(null);
+  const played = useRef(false);
+  useGSAP(
+    () => {
+      const rows = ref.current?.rows;
+      if (played.current || !rows || rows.length === 0) {
+        return;
+      }
+      played.current = true;
+      if (motion.reduced()) {
+        return;
+      }
+      gsap.fromTo(
+        Array.from(rows).slice(0, 30),
+        { opacity: 0, y: 6 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.32,
+          stagger: Math.min(0.03, 0.5 / rows.length),
+          ease: 'power2.out',
+          clearProps: 'transform,opacity',
+        }
+      );
+    },
+    { scope: ref, dependencies: [React.Children.count(rest.children)] }
+  );
+  return <tbody ref={ref} className={cn('divide-y divide-line', className)} {...rest} />;
+};
 
 export const TR: React.FC<
   React.HTMLAttributes<HTMLTableRowElement> & { interactive?: boolean }

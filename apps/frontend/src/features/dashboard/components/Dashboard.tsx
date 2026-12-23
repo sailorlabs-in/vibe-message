@@ -1,23 +1,26 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { RiAddLine, RiApps2Line } from '@remixicon/react';
 import {
   Badge,
+  Button,
   ButtonLink,
   Callout,
   CountUp,
   EmptyState,
+  LoadingBlock,
   PageHeader,
   Panel,
   PanelHeader,
   Skeleton,
-  SkeletonRows,
+  Spinner,
   Table,
   TBody,
   TD,
   TH,
   THead,
   TR,
+  useStaggerIn,
 } from '@/components/ui';
 import { cn } from '@/utils/cn';
 import { useAppSelector } from '@/store/store';
@@ -41,7 +44,7 @@ const Stat: React.FC<{
   note?: React.ReactNode;
   to?: string;
 }> = ({ label, value, note, to }) => (
-  <div className="bg-surface px-5 py-5">
+  <div data-stat className="bg-surface px-5 py-5">
     <dt className="text-sm font-semibold text-ink-soft">
       {to ? (
         <Link to={to} className="hover:text-primary">
@@ -69,8 +72,22 @@ export const Dashboard: React.FC = () => {
   const { user } = useAppSelector((state) => state.auth);
   const { isSelfHosted } = useSystem();
   const isSuper = user?.role === 'SUPER_ADMIN';
-  const { apps, appsLoaded, counts, totals, cronJobs, cronJobsFailed, warnings, pendingUsers } =
-    useDashboardData(isSuper);
+  const {
+    apps,
+    appsLoaded,
+    appsFailed,
+    counts,
+    totals,
+    cronJobs,
+    cronJobsFailed,
+    warnings,
+    pendingUsers,
+    isFetching,
+    error,
+    retry,
+  } = useDashboardData(isSuper);
+  const statsRef = useRef<HTMLDListElement>(null);
+  const failingRef = useRef<HTMLUListElement>(null);
 
   const ownedApps = apps.filter((a) => a.user_id === user?.id).length;
   const activeApps = apps.filter((a) => a.is_active).length;
@@ -111,10 +128,21 @@ export const Dashboard: React.FC = () => {
 
   const firstName = user?.name?.split(' ')[0];
 
+  // The four headline cards rise in one after another once the apps arrive; failing jobs follow.
+  useStaggerIn(statsRef, '[data-stat]', appsLoaded || appsFailed, { y: 10, stagger: 0.07 });
+  useStaggerIn(failingRef, 'li', failingJobs.length > 0, { y: 6 });
+
   return (
     <div>
       <PageHeader
-        title="Overview"
+        title={
+          <span className="inline-flex items-center gap-3">
+            Overview
+            {isFetching && appsLoaded && (
+              <Spinner size={16} className="text-ink-muted" label="Refreshing" />
+            )}
+          </span>
+        }
         description={
           firstName
             ? `Welcome back, ${firstName}. Here is what your apps and cron jobs are doing.`
@@ -132,6 +160,20 @@ export const Dashboard: React.FC = () => {
           )
         }
       />
+
+      {error && (
+        <Callout
+          tone="bad"
+          className="mb-6"
+          action={
+            <Button size="sm" variant="secondary" onClick={retry}>
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </Callout>
+      )}
 
       {warnings.length > 0 && (
         <Callout
@@ -162,21 +204,24 @@ export const Dashboard: React.FC = () => {
         </Callout>
       )}
 
-      <dl className="mb-8 grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-line bg-line lg:grid-cols-4">
+      <dl
+        ref={statsRef}
+        className="mb-8 grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-line bg-line lg:grid-cols-4"
+      >
         <Stat
           label="Apps"
           to="/apps"
-          value={appsLoaded ? apps.length : null}
+          value={appsFailed ? 'error' : appsLoaded ? apps.length : null}
           note={appsLoaded && apps.length > 0 ? `${activeApps} active` : undefined}
         />
         <Stat
           label="Devices"
-          value={totals ? totals.devices : null}
+          value={appsFailed ? 'error' : totals ? totals.devices : null}
           note={partialStats ? `Newest ${STATS_APP_CAP} apps` : 'Active browsers registered'}
         />
         <Stat
           label="Notifications"
-          value={totals ? totals.notifications : null}
+          value={appsFailed ? 'error' : totals ? totals.notifications : null}
           note={partialStats ? `Newest ${STATS_APP_CAP} apps` : 'Sent across your apps'}
         />
         <Stat
@@ -213,7 +258,7 @@ export const Dashboard: React.FC = () => {
                   </Link>
                 }
               />
-              <ul className="divide-y divide-line">
+              <ul ref={failingRef} className="divide-y divide-line">
                 {failingJobs.slice(0, 5).map((job) => (
                   <li key={job.id} className="flex items-center justify-between gap-4 px-5 py-3">
                     <div className="min-w-0">
@@ -244,8 +289,14 @@ export const Dashboard: React.FC = () => {
                 )
               }
             />
-            {!appsLoaded && apps.length === 0 ? (
-              <SkeletonRows rows={3} />
+            {appsFailed ? (
+              <EmptyState
+                icon={<RiApps2Line size={20} />}
+                title="Apps could not be loaded"
+                description="Retry above, or open the apps page."
+              />
+            ) : !appsLoaded ? (
+              <LoadingBlock size="sm" label="Loading apps" className="min-h-[12rem]" />
             ) : apps.length === 0 ? (
               <EmptyState
                 icon={<RiApps2Line size={20} />}
@@ -321,7 +372,7 @@ export const Dashboard: React.FC = () => {
             <DashboardUsage
               user={user}
               isSelfHosted={isSelfHosted}
-              ownedApps={appsLoaded ? ownedApps : null}
+              ownedApps={appsFailed ? 'error' : appsLoaded ? ownedApps : null}
               cronJobs={cronJobsFailed ? 'error' : cronJobs ? cronJobs.length : null}
             />
             {isSuper && <DashboardAdmin pendingUsers={pendingUsers} />}

@@ -1,18 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import toast from 'react-hot-toast';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RiCodeSSlashLine, RiDeleteBinLine, RiRefreshLine } from '@remixicon/react';
-import ApiRequest from '@/utils/ApiRequest';
+import {
+  getApiErrorMessage,
+  useGetNotificationLogsQuery,
+  type NotificationLogEntry,
+  type NotificationLogStatus,
+} from '@/store/api';
 import {
   Badge,
   Button,
   Callout,
   DescriptionList,
+  DispatchLoader,
   EmptyState,
   IconButton,
   Modal,
   NotificationCard,
   Skeleton,
-  SkeletonRows,
   StatusBadge,
   Table,
   TBody,
@@ -21,9 +25,10 @@ import {
   THead,
   TR,
 } from '@/components/ui';
+import { gsap, useGSAP, DUR, EASE, motion } from '@/lib/gsap';
 import { cn } from '@/utils/cn';
 import { useHistoryPayload, payloadClickUrl } from './HistoryPayload';
-import { formatPushDateTime, isCancelled, readTargets, relativeTime } from './PushUtils';
+import { formatPushDateTime, readTargets, relativeTime } from './PushUtils';
 
 export interface HistoryNotification {
   id: number;
@@ -34,20 +39,14 @@ export interface HistoryNotification {
   target_user_ids?: string | null;
 }
 
-export type HistoryLogStatus = 'PENDING' | 'SENT' | 'FAILED' | 'DELIVERED';
+export type HistoryLogStatus = NotificationLogStatus;
+export type HistoryLog = NotificationLogEntry;
 
-export interface HistoryLog {
-  id: number;
-  status: HistoryLogStatus;
-  error_message: string | null;
-  sent_at: string;
-  device_token_id: number;
-  device_token?: {
-    id: number;
-    external_user_id: string;
-    platform?: string;
-  };
-}
+/** Live delivery logs refresh this often while the dialog is open and devices are in flight. */
+const LOG_POLL_MS = 5000;
+/** A push this young with no logs yet is probably still queued: keep polling for its logs. */
+const FRESH_MS = 2 * 60 * 1000;
+const EMPTY_LOGS: HistoryLog[] = [];
 
 export interface HistoryDetailProps {
   open: boolean;
@@ -99,32 +98,36 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
     notification?.payload_json,
     open
   );
-  const [logs, setLogs] = useState<HistoryLog[]>([]);
-  const [logsLoading, setLogsLoading] = useState(false);
-
-  const fetchLogs = useCallback(async () => {
-    if (!id) {
-      return;
+  // Poll while anything is still in flight; decided from the latest result.
+  const [poll, setPoll] = useState(true);
+  const logsQuery = useGetNotificationLogsQuery(
+    { appId, notificationId: id ?? 0 },
+    {
+      skip: !open || isScheduled || !id,
+      pollingInterval: open && poll ? LOG_POLL_MS : 0,
+      skipPollingIfUnfocused: true,
     }
-    try {
-      setLogsLoading(true);
-      const res = await ApiRequest(`/apps/${appId}/notifications/${id}/logs`, 'get');
-      setLogs(Array.isArray(res?.data) ? res.data : []);
-    } catch (error) {
-      if (!isCancelled(error)) {
-        toast.error('Failed to load logs');
-      }
-    } finally {
-      setLogsLoading(false);
-    }
-  }, [appId, id]);
+  );
+  // `currentData`: never another notification's logs while this one loads.
+  const logs = logsQuery.currentData ?? EMPTY_LOGS;
+  const logsLoading = logsQuery.currentData === undefined && logsQuery.isFetching;
+  const logsRefreshing = logsQuery.isFetching && !logsLoading;
 
   useEffect(() => {
-    if (open && !isScheduled) {
-      setLogs([]);
-      fetchLogs();
+    if (!open || isScheduled) {
+      return;
     }
-  }, [open, isScheduled, fetchLogs]);
+    const inFlight = logs.some((l) => l.status === 'PENDING' || l.status === 'SENT');
+    const created = notification ? new Date(notification.created_at).getTime() : 0;
+    const fresh = logs.length === 0 && Date.now() - created < FRESH_MS;
+    setPoll(inFlight || fresh);
+  }, [open, isScheduled, logs, notification]);
+
+  useEffect(() => {
+    if (open) {
+      setPoll(true);
+    }
+  }, [open, id]);
 
   const counts = useMemo(() => {
     const c: Record<HistoryLogStatus, number> = { DELIVERED: 0, SENT: 0, FAILED: 0, PENDING: 0 };
@@ -135,6 +138,103 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
     });
     return c;
   }, [logs]);
+
+  const content = useRef<HTMLDivElement>(null);
+  const hasLogs = logs.length > 0;
+
+  // The preview card drops in once the payload is decrypted.
+  useGSAP(
+    () => {
+      if (!open || payloadLoading || !content.current || motion.reduced()) {
+        return;
+      }
+      gsap.fromTo(
+        gsap.utils.selector(content)('[data-detail-card]'),
+        { autoAlpha: 0, y: -10, scale: 0.97 },
+        { autoAlpha: 1, y: 0, scale: 1, duration: 0.42, ease: EASE.spring }
+      );
+    },
+    { scope: content, dependencies: [open, payloadLoading, id] }
+  );
+
+  // First logs for this notification: the delivery bar fills segment by segment and the
+  // stats rise in.
+  useGSAP(
+    () => {
+      if (!hasLogs || !content.current || motion.reduced()) {
+        return;
+      }
+      const q = gsap.utils.selector(content);
+      gsap
+        .timeline()
+        .fromTo(
+          q('[data-bar-seg]'),
+          { scaleX: 0 },
+          {
+            scaleX: 1,
+            transformOrigin: 'left center',
+            duration: 0.5,
+            stagger: 0.14,
+            ease: 'power3.out',
+          }
+        )
+        .fromTo(
+          q('[data-stat]'),
+          { autoAlpha: 0, y: 8 },
+          { autoAlpha: 1, y: 0, duration: DUR.enter, stagger: 0.05, ease: EASE.out },
+          0.05
+        );
+    },
+    { scope: content, dependencies: [hasLogs, id] }
+  );
+
+  // Polling updates: a device whose status moved (Pending → Sent → Delivered) pops its
+  // badge, changed totals bounce, and a status seen for the first time grows its segment.
+  const seen = useRef<{ id: number | null; status: Map<number, string>; counts: typeof counts }>({
+    id: null,
+    status: new Map(),
+    counts,
+  });
+  useGSAP(
+    () => {
+      const before = seen.current;
+      // The first logs of a notification are handled by the fill-in timeline above.
+      const sameNotification = before.id === id && before.status.size > 0;
+      seen.current = { id, status: new Map(logs.map((l) => [l.id, l.status])), counts };
+      if (!sameNotification || !content.current || motion.reduced()) {
+        return;
+      }
+      const q = gsap.utils.selector(content);
+      logs.forEach((l) => {
+        const was = before.status.get(l.id);
+        if (was && was !== l.status) {
+          gsap.fromTo(
+            q(`[data-log-status="${l.id}"]`),
+            { scale: 0.55, autoAlpha: 0.2 },
+            { scale: 1, autoAlpha: 1, duration: 0.5, ease: 'back.out(3)' }
+          );
+        }
+      });
+      STAT_ORDER.forEach(({ status }) => {
+        if (before.counts[status] === counts[status]) {
+          return;
+        }
+        gsap.fromTo(
+          q(`[data-stat-value="${status}"]`),
+          { scale: 1.35, y: -3 },
+          { scale: 1, y: 0, duration: 0.45, ease: 'back.out(3)' }
+        );
+        if (before.counts[status] === 0 && counts[status] > 0) {
+          gsap.fromTo(
+            q(`[data-bar-seg="${status}"]`),
+            { scaleX: 0 },
+            { scaleX: 1, transformOrigin: 'left center', duration: 0.45, ease: 'power3.out' }
+          );
+        }
+      });
+    },
+    { scope: content, dependencies: [logs, id] }
+  );
 
   const payload = data?.payload;
   const clickUrl = payloadClickUrl(payload);
@@ -179,25 +279,27 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
       }
     >
       {notification && (
-        <div className="space-y-6">
+        <div ref={content} className="space-y-6">
           <div className="grid gap-5 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
             <div className="flex items-start rounded-panel bg-canvas p-4">
               {payloadLoading ? (
                 <Skeleton className="h-[4.5rem] w-full rounded-[12px]" />
               ) : notification.is_silent || payload?.silent ? (
-                <p className="text-sm text-ink-soft">
+                <p data-detail-card className="text-sm text-ink-soft">
                   <span className="font-bold text-ink">Data-only push.</span> Nothing was shown on
                   screen.
                 </p>
               ) : (
-                <NotificationCard
-                  title={payload?.title || 'Untitled notification'}
-                  body={payload?.body}
-                  icon={payload?.icon}
-                  image={payload?.image}
-                  appName={appName}
-                  time={isScheduled ? 'later' : 'sent'}
-                />
+                <div data-detail-card className="w-full">
+                  <NotificationCard
+                    title={payload?.title || 'Untitled notification'}
+                    body={payload?.body}
+                    icon={payload?.icon}
+                    image={payload?.image}
+                    appName={appName}
+                    time={isScheduled ? 'later' : 'sent'}
+                  />
+                </div>
               )}
             </div>
             <DescriptionList
@@ -248,16 +350,23 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
           ) : (
             <section aria-labelledby="history-delivery" className="space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <h3 id="history-delivery" className="text-sm font-bold text-ink">
-                  Delivery
-                </h3>
+                <div className="flex items-center gap-2">
+                  <h3 id="history-delivery" className="text-sm font-bold text-ink">
+                    Delivery
+                  </h3>
+                  {poll && hasLogs && (
+                    <Badge tone="signal" dot live>
+                      Live
+                    </Badge>
+                  )}
+                </div>
                 <IconButton
                   label="Refresh logs"
                   size="sm"
-                  onClick={fetchLogs}
-                  disabled={logsLoading}
+                  onClick={() => logsQuery.refetch()}
+                  disabled={logsQuery.isFetching}
                 >
-                  <RiRefreshLine size={16} className={cn(logsLoading && 'animate-spin')} />
+                  <RiRefreshLine size={16} className={cn(logsRefreshing && 'animate-spin')} />
                 </IconButton>
               </div>
 
@@ -268,6 +377,7 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
                       counts[s.status] > 0 ? (
                         <span
                           key={s.status}
+                          data-bar-seg={s.status}
                           className={s.bar}
                           style={{ width: `${(counts[s.status] / logs.length) * 100}%` }}
                         />
@@ -275,12 +385,12 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
                     )}
                   </div>
                   <dl className="grid grid-cols-2 divide-line sm:grid-cols-5 sm:divide-x">
-                    <div className="px-4 py-3">
+                    <div data-stat className="px-4 py-3">
                       <dt className="text-xs text-ink-muted">Devices</dt>
                       <dd className="tabular text-xl font-extrabold text-ink">{logs.length}</dd>
                     </div>
                     {STAT_ORDER.map((s) => (
-                      <div key={s.status} className="px-4 py-3">
+                      <div key={s.status} data-stat className="px-4 py-3">
                         <dt className="text-xs text-ink-muted">{s.label}</dt>
                         <dd
                           className={cn(
@@ -288,7 +398,9 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
                             s.status === 'FAILED' && counts.FAILED > 0 ? 'text-bad' : 'text-ink'
                           )}
                         >
-                          {counts[s.status]}
+                          <span data-stat-value={s.status} className="inline-block">
+                            {counts[s.status]}
+                          </span>
                         </dd>
                       </div>
                     ))}
@@ -297,12 +409,37 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
               )}
 
               <div className="overflow-hidden rounded-panel border border-line">
-                {logsLoading && logs.length === 0 ? (
-                  <SkeletonRows rows={3} />
+                {logsLoading ? (
+                  <div className="flex min-h-[12rem] items-center justify-center" aria-busy="true">
+                    <DispatchLoader size="sm" label="Loading delivery logs" />
+                  </div>
+                ) : logsQuery.isError && !hasLogs ? (
+                  <div className="p-4">
+                    <Callout
+                      tone="bad"
+                      title="Delivery logs could not be loaded"
+                      action={
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          icon={<RiRefreshLine size={16} />}
+                          onClick={() => logsQuery.refetch()}
+                        >
+                          Retry
+                        </Button>
+                      }
+                    >
+                      {getApiErrorMessage(logsQuery.error, 'Failed to load logs')}
+                    </Callout>
+                  </div>
                 ) : logs.length === 0 ? (
                   <EmptyState
-                    title="No delivery logs found"
-                    description="Logs appear once the worker hands the push to each device. If this stays empty, no active device matched the audience."
+                    title={poll ? 'Waiting for the worker' : 'No delivery logs found'}
+                    description={
+                      poll
+                        ? 'Logs appear once the worker hands the push to each device. This view checks again every few seconds.'
+                        : 'Logs appear once the worker hands the push to each device. If this stays empty, no active device matched the audience.'
+                    }
                   />
                 ) : (
                   <div className="scrollbar-thin max-h-80 overflow-y-auto">
@@ -329,7 +466,9 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
                               <Badge>{log.device_token?.platform || 'Web Push'}</Badge>
                             </TD>
                             <TD>
-                              <StatusBadge status={log.status} />
+                              <span data-log-status={log.id} className="inline-flex">
+                                <StatusBadge status={log.status} />
+                              </span>
                             </TD>
                             <TD
                               className={cn(

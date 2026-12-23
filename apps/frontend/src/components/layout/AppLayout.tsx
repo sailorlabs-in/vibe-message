@@ -15,7 +15,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useSystem } from '@/context/SystemContext';
 import { ORIGINAL_DOCS_URL } from '@/constants/config';
-import { Avatar } from '@/components/ui';
+import { Avatar, RouteTransition } from '@/components/ui';
 import { gsap, motion } from '@/lib/gsap';
 import { cn } from '@/utils/cn';
 import { Logo } from './Logo';
@@ -176,7 +176,9 @@ export const AppLayout: React.FC = () => {
 
       <main id="main" className="lg:pl-64">
         <div className="mx-auto w-full max-w-page px-4 pb-16 pt-8 sm:px-6 lg:px-10 lg:pt-12">
-          <Outlet />
+          <RouteTransition>
+            <Outlet />
+          </RouteTransition>
         </div>
       </main>
     </div>

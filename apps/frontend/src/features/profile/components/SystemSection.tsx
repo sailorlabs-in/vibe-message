@@ -1,20 +1,27 @@
-import React, { useCallback, useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { systemService, type SystemSettings } from '@/utils/systemService';
+import {
+  getApiErrorMessage,
+  isCancelledError,
+  useGetSystemSettingsQuery,
+  useUpdateSystemSettingsMutation,
+  type SystemSettings,
+} from '@/store/api';
 import {
   Button,
   Callout,
   Checkbox,
   Field,
   Input,
+  LoadingBlock,
   Panel,
   PanelBody,
   PanelHeader,
-  Skeleton,
+  Spinner,
 } from '@/components/ui';
 import { DeviceWipePanel } from '@/components/system/DeviceWipePanel';
-import { apiErrorMessage } from '@/features/profile/utils/apiError';
 import { PasswordInput } from './PasswordInput';
+import { SaveButton } from './SaveButton';
 import { SectionFooter } from './SectionFooter';
 
 interface FormState {
@@ -40,6 +47,9 @@ const toForm = (s: SystemSettings): FormState => ({
   hideForgotPassword: !!s.hide_forgot_password,
   hideEmailVerification: !!s.hide_email_verification,
 });
+
+const sameForm = (a: FormState, b: FormState) =>
+  (Object.keys(a) as Array<keyof FormState>).every((k) => a[k] === b[k]);
 
 const isPositiveInt = (v: string) => /^\d+$/.test(v.trim()) && parseInt(v, 10) >= 1;
 
@@ -68,67 +78,67 @@ const Group: React.FC<{ title: string; description?: string; children: React.Rea
 
 /** Super admin: installation-wide settings (system_settings row 1). */
 export const SystemSection: React.FC = () => {
-  const [initial, setInitial] = useState<FormState | null>(null);
-  const [form, setForm] = useState<FormState | null>(null);
-  const [envSmtp, setEnvSmtp] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const { data, error, isError, isFetching, refetch } = useGetSystemSettingsQuery();
+  const [updateSettings, { isLoading: saving }] = useUpdateSystemSettingsMutation();
+  const [savedAt, setSavedAt] = useState<number | null>(null);
 
-  const load = useCallback(() => {
-    setLoadError(null);
-    systemService
-      .getSettings()
-      .then((s) => {
-        const f = toForm(s);
-        setInitial(f);
-        setForm(f);
-        setEnvSmtp(!!s.smtp_env_configured);
-      })
-      .catch((err: unknown) =>
-        setLoadError(apiErrorMessage(err, 'Could not load the system settings.'))
+  // `baseline` is what the form is compared against for "unsaved changes".
+  const loaded = useMemo(() => (data ? toForm(data) : null), [data]);
+  const [draft, setDraft] = useState<{ form: FormState; baseline: FormState } | null>(null);
+
+  // Fresh server values replace the form unless the user has unsaved edits.
+  useEffect(() => {
+    if (loaded) {
+      setDraft((d) =>
+        d && !sameForm(d.form, d.baseline) ? d : { form: loaded, baseline: loaded }
       );
-  }, []);
+    }
+  }, [loaded]);
 
-  useEffect(load, [load]);
+  const view = draft ?? (loaded ? { form: loaded, baseline: loaded } : null);
+  const envSmtp = !!data?.smtp_env_configured;
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
-    setForm((f) => (f ? { ...f, [key]: value } : f));
+    setDraft((d) => {
+      const cur = d ?? (loaded ? { form: loaded, baseline: loaded } : null);
+      return cur ? { ...cur, form: { ...cur.form, [key]: value } } : cur;
+    });
 
-  if (loadError) {
-    return (
-      <Panel>
-        <PanelHeader title="System settings" />
-        <PanelBody>
-          <Callout
-            tone="bad"
-            title="Settings did not load"
-            action={
-              <Button size="sm" variant="secondary" onClick={load}>
-                Try again
-              </Button>
-            }
-          >
-            {loadError}
-          </Callout>
-        </PanelBody>
-      </Panel>
-    );
-  }
-
-  if (!form || !initial) {
+  if (!view) {
+    if (isError) {
+      return (
+        <Panel>
+          <PanelHeader title="System settings" />
+          <PanelBody>
+            <Callout
+              tone="bad"
+              title="Settings did not load"
+              action={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void refetch()}
+                  loading={isFetching}
+                >
+                  Retry
+                </Button>
+              }
+            >
+              {getApiErrorMessage(error, 'Could not load the system settings.')}
+            </Callout>
+          </PanelBody>
+        </Panel>
+      );
+    }
     return (
       <Panel aria-busy="true">
         <PanelHeader title="System settings" description="Loading the current values." />
-        <PanelBody className="space-y-4">
-          <Skeleton className="h-10 w-48" />
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-2/3" />
-        </PanelBody>
+        <LoadingBlock size="sm" label="Loading system settings" className="min-h-[18rem]" />
       </Panel>
     );
   }
 
+  const { form, baseline: initial } = view;
   const dirty = (Object.keys(form) as Array<keyof FormState>).some((k) => form[k] !== initial[k]);
   const retentionError = isPositiveInt(form.retention)
     ? undefined
@@ -143,9 +153,8 @@ export const SystemSection: React.FC = () => {
     if (!dirty || retentionError || portError) {
       return;
     }
-    setSaving(true);
     try {
-      await systemService.updateSettings({
+      await updateSettings({
         default_retention_days: parseInt(form.retention, 10),
         smtp_host: form.smtpHost.trim(),
         smtp_port: parseInt(form.smtpPort, 10) || 587,
@@ -155,15 +164,15 @@ export const SystemSection: React.FC = () => {
         smtp_from: form.smtpFrom.trim(),
         hide_forgot_password: form.hideForgotPassword,
         hide_email_verification: form.hideEmailVerification,
-      });
+      }).unwrap();
       const saved = { ...form, smtpPort: String(parseInt(form.smtpPort, 10) || 587) };
-      setForm(saved);
-      setInitial(saved);
+      setDraft({ form: saved, baseline: saved });
+      setSavedAt(Date.now());
       toast.success('System settings saved');
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'Could not save the system settings. Try again.'));
-    } finally {
-      setSaving(false);
+      if (!isCancelledError(err)) {
+        toast.error(getApiErrorMessage(err, 'Could not save the system settings. Try again.'));
+      }
     }
   };
 
@@ -173,6 +182,18 @@ export const SystemSection: React.FC = () => {
         <PanelHeader
           title="System settings"
           description="Apply to every user on this installation."
+          actions={
+            isFetching ? (
+              <span className="flex items-center gap-1.5 text-xs text-ink-muted" role="status">
+                <Spinner size={12} />
+                Refreshing
+              </span>
+            ) : isError ? (
+              <Button size="sm" variant="ghost" onClick={() => void refetch()}>
+                Could not refresh. Retry
+              </Button>
+            ) : undefined
+          }
         />
         <form onSubmit={onSubmit} noValidate>
           <Group
@@ -309,17 +330,22 @@ export const SystemSection: React.FC = () => {
 
           <SectionFooter note={dirty ? 'You have unsaved changes.' : undefined}>
             {dirty && (
-              <Button variant="ghost" onClick={() => setForm(initial)} disabled={saving}>
+              <Button
+                variant="ghost"
+                onClick={() => setDraft({ form: initial, baseline: initial })}
+                disabled={saving}
+              >
                 Discard
               </Button>
             )}
-            <Button
+            <SaveButton
               type="submit"
               loading={saving}
+              savedAt={savedAt}
               disabled={!dirty || !!retentionError || !!portError}
             >
               Save changes
-            </Button>
+            </SaveButton>
           </SectionFooter>
         </form>
       </Panel>

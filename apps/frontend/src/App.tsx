@@ -33,7 +33,9 @@ const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
 const AppRoutes: React.FC = () => (
   <BrowserRouter>
     <ScrollToTop />
-    <Suspense fallback={<LoadingBlock className="min-h-screen" />}>
+    <Suspense
+      fallback={<LoadingBlock className="min-h-screen" size="lg" label="Loading Vibe Message" />}
+    >
       <Routes>
         {/* Public marketing pages */}
         <Route element={<MarketingLayout />}>

@@ -37,7 +37,7 @@ const Profile: React.FC = () => {
   const push = useBrowserPushState();
   const [params, setParams] = useSearchParams();
   const content = useRef<HTMLDivElement>(null);
-  const mounted = useRef(false);
+  const lastSection = useRef<SectionId | null>(null);
 
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
 
@@ -97,20 +97,33 @@ const Profile: React.FC = () => {
     );
   };
 
-  // Answer a section switch with a short settle of the new content; nothing on first load.
+  const index = visible.findIndex((i) => i.id === section);
+
+  // A section switch slides the new content in from the direction of travel: from below
+  // or above beside the vertical nav (desktop), from the right or left under the tabs
+  // (mobile). Nothing on first load (RouteTransition handles that).
   useGSAP(
     () => {
-      if (!mounted.current) {
-        mounted.current = true;
+      const previous = lastSection.current;
+      lastSection.current = section;
+      const from = visible.findIndex((i) => i.id === previous);
+      if (from === -1 || from === index || !content.current || motion.reduced()) {
         return;
       }
-      if (!content.current || motion.reduced()) {
-        return;
-      }
+      const dir = index > from ? 1 : -1;
+      const vertical = window.matchMedia('(min-width: 768px)').matches;
       gsap.fromTo(
         content.current,
-        { opacity: 0, y: 6 },
-        { opacity: 1, y: 0, duration: DUR.enter, ease: EASE.out, clearProps: 'transform' }
+        vertical ? { opacity: 0, y: 16 * dir, x: 0 } : { opacity: 0, x: 24 * dir, y: 0 },
+        {
+          opacity: 1,
+          x: 0,
+          y: 0,
+          duration: DUR.enter + 0.08,
+          ease: EASE.out,
+          overwrite: 'auto',
+          clearProps: 'transform,opacity',
+        }
       );
     },
     { dependencies: [section], scope: content }
@@ -152,8 +165,11 @@ const Profile: React.FC = () => {
           </div>
         </aside>
 
-        <div ref={content} className="min-w-0">
-          <Section />
+        {/* Clip box: the horizontal slide never widens the page. */}
+        <div className="min-w-0 overflow-x-clip">
+          <div ref={content}>
+            <Section />
+          </div>
         </div>
       </div>
     </div>

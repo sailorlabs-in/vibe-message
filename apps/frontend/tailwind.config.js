@@ -47,6 +47,8 @@ export default {
         sans: ['Geist', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
         // Landing and legal headlines only.
         display: ['"Instrument Serif"', 'Georgia', 'Times New Roman', 'serif'],
+        // Handwritten margin notes on the landing page only (2–4 per page, small).
+        hand: ['Caveat', '"Segoe Print"', 'cursive'],
         mono: ['"Geist Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
       fontSize: {

@@ -1,17 +1,18 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { useAppDispatch } from '@/store/store';
 import {
-  clearAppNotifications,
-  fetchAppById,
-  removeApp,
-  rotateSecret,
-  unregisterAllAppDevices,
-} from '@/store/slices/appsSlice';
+  getApiErrorMessage,
+  isCancelledError,
+  useClearAppNotificationsMutation,
+  useDeleteAppMutation,
+  useGetAppQuery,
+  useRotateAppSecretMutation,
+  useUnregisterAppDevicesMutation,
+} from '@/store/api';
 import type { AppWithStats } from '@/types';
 import { Button, ConfirmDialog, Field, Input, Panel, PanelHeader } from '@/components/ui';
-import { type AppPermissions, rejectedMessage } from './AppDetailsShared';
+import { type AppPermissions, isAppAccessError, isAppGoneError } from './AppDetailsShared';
 
 type Action = 'rotate' | 'devices' | 'notifications' | 'delete';
 
@@ -28,10 +29,7 @@ interface Row {
 export const AppDetailsDangerZone: React.FC<{
   app: AppWithStats;
   perms: AppPermissions;
-  /** Called after the secret changes so the credentials can acknowledge it. */
-  onSecretRotated?: () => void;
-}> = ({ app, perms, onSecretRotated }) => {
-  const dispatch = useAppDispatch();
+}> = ({ app, perms }) => {
   const navigate = useNavigate();
   const [open, setOpen] = useState<Action | null>(null);
   // Keeps the dialog's copy while it animates out.
@@ -39,6 +37,11 @@ export const AppDetailsDangerZone: React.FC<{
   const [busy, setBusy] = useState(false);
   const [typedName, setTypedName] = useState('');
   const id = app.public_app_id;
+  const [rotateSecret] = useRotateAppSecretMutation();
+  const [unregisterDevices] = useUnregisterAppDevicesMutation();
+  const [clearNotifications] = useClearAppNotificationsMutation();
+  const [deleteApp] = useDeleteAppMutation();
+  const { refetch: refetchApp } = useGetAppQuery(id);
 
   const ownerOnly = perms.isInternal
     ? 'The built-in notifications app is protected.'
@@ -89,50 +92,56 @@ export const AppDetailsDangerZone: React.FC<{
     setTypedName('');
   };
 
+  const failureCopy: Record<Action, string> = {
+    rotate: 'Could not rotate the secret key. Try again.',
+    devices: 'Could not remove the devices. Try again.',
+    notifications: 'Could not clear notifications. Try again.',
+    delete: 'Could not delete the app. Try again.',
+  };
+
   const run = async () => {
     if (!open) {
       return;
     }
+    const action = open;
     setBusy(true);
     try {
-      if (open === 'rotate') {
-        const r = await dispatch(rotateSecret(id));
-        if (rotateSecret.fulfilled.match(r)) {
-          toast.success('Secret key rotated');
-          onSecretRotated?.();
-        } else {
-          toast.error(rejectedMessage(r.payload, 'Could not rotate the secret key. Try again.'));
-          return;
-        }
-      } else if (open === 'devices') {
-        const r = await dispatch(unregisterAllAppDevices(id));
-        if (unregisterAllAppDevices.fulfilled.match(r)) {
-          toast.success('All devices removed');
-          void dispatch(fetchAppById(id));
-        } else {
-          toast.error(rejectedMessage(r.payload, 'Could not remove the devices. Try again.'));
-          return;
-        }
-      } else if (open === 'notifications') {
-        const r = await dispatch(clearAppNotifications(id));
-        if (clearAppNotifications.fulfilled.match(r)) {
-          toast.success('Notification history cleared');
-          void dispatch(fetchAppById(id));
-        } else {
-          toast.error(rejectedMessage(r.payload, 'Could not clear notifications. Try again.'));
-          return;
-        }
+      if (action === 'rotate') {
+        // The new secret is written into the cache; the credentials panel scrambles to it.
+        await rotateSecret(id).unwrap();
+        toast.success('Secret key rotated');
+      } else if (action === 'devices') {
+        // Invalidates the app (device count) and its subscribers.
+        await unregisterDevices(id).unwrap();
+        toast.success('All devices removed');
+      } else if (action === 'notifications') {
+        // Invalidates the app (notification count), history and delivery logs.
+        await clearNotifications(id).unwrap();
+        toast.success('Notification history cleared');
       } else {
-        const r = await dispatch(removeApp(id));
-        if (removeApp.fulfilled.match(r)) {
-          toast.success('App deleted');
-          navigate('/apps');
-          return;
-        }
-        toast.error(rejectedMessage(r.payload, 'Could not delete the app. Try again.'));
+        // Removes the app from every cached list, so /apps is up to date at once.
+        await deleteApp(id).unwrap();
+        toast.success('App deleted');
+        navigate('/apps');
         return;
       }
       setOpen(null);
+      setTypedName('');
+    } catch (error) {
+      if (isCancelledError(error)) {
+        return;
+      }
+      if (isAppGoneError(error)) {
+        toast.error('This app no longer exists.');
+        navigate('/apps');
+        return;
+      }
+      toast.error(getApiErrorMessage(error, failureCopy[action]));
+      if (isAppAccessError(error)) {
+        // The role may have changed: reload it so the buttons match what is allowed.
+        setOpen(null);
+        void refetchApp();
+      }
     } finally {
       setBusy(false);
     }

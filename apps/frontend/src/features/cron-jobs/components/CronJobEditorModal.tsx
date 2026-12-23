@@ -14,8 +14,16 @@ import {
   Textarea,
 } from '@/components/ui';
 import { cn } from '@/utils/cn';
-import type { CronJob, HttpMethod } from '@/features/cron-jobs/types';
-import { cronJobService } from '@/features/cron-jobs/utils/cronJobService';
+import {
+  getApiErrorCode,
+  getApiErrorMessage,
+  getApiFieldErrors,
+  isCancelledError,
+  useCreateCronJobMutation,
+  useUpdateCronJobMutation,
+  type CronJob,
+  type HttpMethod,
+} from '@/store/api';
 import {
   CRON_CATEGORIES,
   CRON_PRESETS,
@@ -23,7 +31,7 @@ import {
   isValidCron,
   type CronCategory,
 } from '@/features/cron-jobs/utils/cronHelper';
-import { CRON_ERROR_CODES, readApiError } from '@/features/cron-jobs/utils/cronErrors';
+import { CRON_ERROR_CODES } from '@/features/cron-jobs/utils/cronErrors';
 import { timezoneOptions } from '@/features/cron-jobs/utils/timezones';
 
 type CategoryId = CronCategory['id'];
@@ -108,7 +116,9 @@ export const CronJobEditorModal: React.FC<CronJobEditorModalProps> = ({
   const [retries, setRetries] = useState(0);
   const [notifyOnFailure, setNotifyOnFailure] = useState(true);
   const [enabled, setEnabled] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [createCronJob, { isLoading: creating }] = useCreateCronJobMutation();
+  const [updateCronJob, { isLoading: updating }] = useUpdateCronJobMutation();
+  const saving = creating || updating;
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
@@ -215,30 +225,32 @@ export const CronJobEditorModal: React.FC<CronJobEditorModalProps> = ({
       is_enabled: enabled,
     };
 
-    setSaving(true);
     try {
       if (editingJob) {
         // Send empty values on edit so removed headers and bodies are cleared.
-        const saved = await cronJobService.updateCronJob(editingJob.id, {
-          ...base,
-          headers: headerMap,
-          body: trimmedBody,
-        });
+        const saved = await updateCronJob({
+          id: editingJob.id,
+          data: { ...base, headers: headerMap, body: trimmedBody },
+        }).unwrap();
         toast.success('Cron job saved');
         onSaved(saved, false);
       } else {
-        const saved = await cronJobService.createCronJob({
+        const saved = await createCronJob({
           ...base,
           headers: Object.keys(headerMap).length > 0 ? headerMap : undefined,
           body: trimmedBody || undefined,
-        });
+        }).unwrap();
         toast.success('Cron job created');
         onSaved(saved, true);
       }
       onClose();
     } catch (err) {
-      const { message, errorCode } = readApiError(err, 'Could not save the cron job. Try again.');
-      switch (errorCode) {
+      if (isCancelledError(err)) {
+        return;
+      }
+      const message = getApiErrorMessage(err, 'Could not save the cron job. Try again.');
+      const fields = getApiFieldErrors(err);
+      switch (getApiErrorCode(err)) {
         case CRON_ERROR_CODES.INVALID_URL:
           setFieldErrors({ url: message });
           break;
@@ -253,10 +265,12 @@ export const CronJobEditorModal: React.FC<CronJobEditorModalProps> = ({
           setFormError(message);
           break;
         default:
-          setFormError(message);
+          if (fields.title || fields.url || fields.schedule) {
+            setFieldErrors({ title: fields.title, url: fields.url, schedule: fields.schedule });
+          } else {
+            setFormError(message);
+          }
       }
-    } finally {
-      setSaving(false);
     }
   };
 

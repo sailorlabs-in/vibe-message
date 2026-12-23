@@ -1,13 +1,17 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { RiDeleteBinLine, RiRefreshLine, RiTeamLine, RiUserAddLine } from '@remixicon/react';
-import { useAppDispatch, useAppSelector } from '@/store/store';
+import { useAppSelector } from '@/store/store';
 import {
-  fetchAppMembers,
-  removeAppMember,
-  shareApp,
-  updateAppMember,
-} from '@/store/slices/appsSlice';
+  getApiErrorCode,
+  getApiErrorMessage,
+  useGetAppMembersQuery,
+  useGetAppQuery,
+  useRemoveMemberMutation,
+  useShareAppMutation,
+  useUpdateMemberRoleMutation,
+  type ShareRole,
+} from '@/store/api';
 import type { AppMember } from '@/types';
 import {
   Avatar,
@@ -19,11 +23,11 @@ import {
   Field,
   IconButton,
   Input,
+  LoadingBlock,
   Panel,
   PanelBody,
   PanelHeader,
   Select,
-  SkeletonRows,
   Table,
   TBody,
   TD,
@@ -32,13 +36,11 @@ import {
   TR,
 } from '@/components/ui';
 import { gsap, useGSAP, DUR, motion } from '@/lib/gsap';
-import { formatDate, getAppPermissions, rejectedMessage } from './AppDetailsShared';
+import { formatDate, getAppPermissions, isAppAccessError } from './AppDetailsShared';
 
 interface MembersProps {
   appId: string;
 }
-
-type ShareRole = 'moderator' | 'viewer';
 
 const ROLE_HELP: Record<ShareRole, string> = {
   moderator: 'Can edit the app and send notifications.',
@@ -47,15 +49,39 @@ const ROLE_HELP: Record<ShareRole, string> = {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export const Members: React.FC<MembersProps> = ({ appId }) => {
-  const dispatch = useAppDispatch();
-  const members = useAppSelector((s) => s.apps.members);
-  const app = useAppSelector((s) => s.apps.selectedApp);
-  const user = useAppSelector((s) => s.auth.user);
-  const root = useRef<HTMLDivElement>(null);
+/** Owner first, then everyone else by name. */
+function sortMembers(members: AppMember[]): AppMember[] {
+  return [...members].sort((a, b) => {
+    if (a.role === 'owner') {
+      return -1;
+    }
+    if (b.role === 'owner') {
+      return 1;
+    }
+    return a.name.localeCompare(b.name);
+  });
+}
 
-  const [fetching, setFetching] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+export const Members: React.FC<MembersProps> = ({ appId }) => {
+  const user = useAppSelector((s) => s.auth.user);
+  const { currentData: app, refetch: refetchApp } = useGetAppQuery(appId);
+  const {
+    currentData: members,
+    error,
+    isError,
+    isFetching,
+    refetch,
+  } = useGetAppMembersQuery(appId);
+  const [shareApp] = useShareAppMutation();
+  const [updateMemberRole] = useUpdateMemberRoleMutation();
+  const [removeMember] = useRemoveMemberMutation();
+
+  const root = useRef<HTMLDivElement>(null);
+  /** Member roles from the previous render, to spot invites and role changes. */
+  const seen = useRef<Map<number, AppMember['role']> | null>(null);
+  /** Set while a removed row collapses: the rows below it close the gap from this offset. */
+  const collapse = useRef<{ below: number[]; height: number } | null>(null);
+
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
   const [role, setRole] = useState<ShareRole>('viewer');
@@ -63,37 +89,118 @@ export const Members: React.FC<MembersProps> = ({ appId }) => {
   const [rowBusy, setRowBusy] = useState<number | null>(null);
   const [toRemove, setToRemove] = useState<AppMember | null>(null);
   const [removeOpen, setRemoveOpen] = useState(false);
-  const [addedId, setAddedId] = useState<number | null>(null);
 
   const canManage = app ? getAppPermissions(app, user).canManageMembers : false;
+  const sorted = useMemo(() => (members ? sortMembers(members) : []), [members]);
+  const count = members?.length ?? 0;
 
-  const load = useCallback(async () => {
-    setFetching(true);
-    setLoadError(null);
-    const result = await dispatch(fetchAppMembers(appId));
-    if (fetchAppMembers.rejected.match(result)) {
-      setLoadError(rejectedMessage(result.payload, 'Could not load members. Try again.'));
-    }
-    setFetching(false);
-  }, [appId, dispatch]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  // A newly shared member slides into the table so the result of "Share access" is visible.
+  // Answer every change to the list: an invited member slides in, a changed role pops,
+  // and after a removal the rows below close the gap.
   useGSAP(
     () => {
-      if (addedId === null || motion.reduced()) {
+      if (!members) {
         return;
       }
-      const row = root.current?.querySelector(`[data-member="${addedId}"]`);
-      if (row) {
-        gsap.fromTo(row, { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: DUR.enter });
+      const prev = seen.current;
+      seen.current = new Map(members.map((m) => [m.id, m.role]));
+      const gap = collapse.current;
+      collapse.current = null;
+      if (!prev || motion.reduced() || !root.current) {
+        return;
+      }
+      const q = (sel: string) => root.current?.querySelector<HTMLElement>(sel) ?? null;
+
+      for (const m of members) {
+        const before = prev.get(m.id);
+        if (before === undefined) {
+          const row = q(`[data-member="${m.id}"]`);
+          if (row) {
+            gsap
+              .timeline()
+              .fromTo(
+                row,
+                { opacity: 0, y: -10 },
+                { opacity: 1, y: 0, duration: DUR.enter + 0.1, clearProps: 'transform,opacity' }
+              )
+              .fromTo(
+                row.querySelector('[data-avatar]'),
+                { scale: 0.5 },
+                { scale: 1, duration: DUR.story, ease: 'back.out(2.4)', clearProps: 'transform' },
+                '<0.05'
+              );
+          }
+        } else if (before !== m.role) {
+          const badge = q(`[data-role="${m.id}"]`);
+          if (badge) {
+            gsap.fromTo(
+              badge,
+              { scale: 0.86 },
+              { scale: 1, duration: DUR.story, ease: 'back.out(3)', clearProps: 'transform' }
+            );
+          }
+        }
+      }
+
+      if (gap) {
+        const rows = gap.below
+          .map((id) => q(`[data-member="${id}"]`))
+          .filter((r): r is HTMLElement => r !== null);
+        if (rows.length) {
+          gsap.fromTo(
+            rows,
+            { y: gap.height },
+            { y: 0, duration: DUR.enter + 0.08, ease: 'power3.out', clearProps: 'transform' }
+          );
+        }
       }
     },
-    { scope: root, dependencies: [addedId] }
+    { scope: root, dependencies: [members] }
   );
+
+  const { contextSafe } = useGSAP({ scope: root });
+
+  /** Fades the row out; resolves when it is gone (at once with reduced motion). */
+  const exitRow = contextSafe((member: AppMember): Promise<void> => {
+    const row = root.current?.querySelector<HTMLElement>(`[data-member="${member.id}"]`);
+    if (!row) {
+      return Promise.resolve();
+    }
+    const index = sorted.findIndex((m) => m.id === member.id);
+    collapse.current = {
+      below: sorted.slice(index + 1).map((m) => m.id),
+      height: row.getBoundingClientRect().height,
+    };
+    if (motion.reduced()) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      gsap.to(row, {
+        opacity: 0,
+        scale: 0.97,
+        // Let the confirm dialog leave first so the collapse is visible.
+        delay: DUR.exit,
+        duration: DUR.exit + 0.06,
+        ease: 'power2.in',
+        onComplete: () => resolve(),
+      });
+    });
+  });
+
+  /** Puts a row back if a removal fails before the cache rolls back. */
+  const restoreRow = contextSafe((member: AppMember) => {
+    collapse.current = null;
+    const row = root.current?.querySelector<HTMLElement>(`[data-member="${member.id}"]`);
+    if (row) {
+      gsap.to(row, { opacity: 1, scale: 1, duration: DUR.enter, clearProps: 'transform,opacity' });
+    }
+  });
+
+  const onAccessLost = (err: unknown) => {
+    if (isAppAccessError(err)) {
+      // Only the owner manages members: reload the role so the controls disappear.
+      void refetchApp();
+    }
+  };
 
   const onShare = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -105,14 +212,23 @@ export const Members: React.FC<MembersProps> = ({ appId }) => {
     setEmailError(null);
     setSharing(true);
     try {
-      const result = await dispatch(shareApp({ appId, email: value, role }));
-      if (shareApp.fulfilled.match(result)) {
-        toast.success(`Access shared with ${value}`);
-        setAddedId(result.payload.id);
-        setEmail('');
-        setRole('viewer');
+      // Invalidates the member list; the refetched row slides in.
+      await shareApp({ appId, email: value, role }).unwrap();
+      toast.success(`Access shared with ${value}`);
+      setEmail('');
+      setRole('viewer');
+    } catch (err) {
+      const code = getApiErrorCode(err);
+      if (
+        code === 'user.not-found' ||
+        code === 'app.member-already-exists' ||
+        code === 'app.member-already-owner'
+      ) {
+        // Problems with the address itself belong next to the field.
+        setEmailError(getApiErrorMessage(err, 'Could not share the app with this address.'));
       } else {
-        toast.error(rejectedMessage(result.payload, 'Could not share the app. Try again.'));
+        toast.error(getApiErrorMessage(err, 'Could not share the app. Try again.'));
+        onAccessLost(err);
       }
     } finally {
       setSharing(false);
@@ -125,12 +241,12 @@ export const Members: React.FC<MembersProps> = ({ appId }) => {
     }
     setRowBusy(member.id);
     try {
-      const result = await dispatch(updateAppMember({ appId, userId: member.id, role: next }));
-      if (updateAppMember.fulfilled.match(result)) {
-        toast.success(`${member.name} is now a ${next}`);
-      } else {
-        toast.error(rejectedMessage(result.payload, 'Could not change the role. Try again.'));
-      }
+      // Optimistic: the role changes in the cache at once and rolls back on error.
+      await updateMemberRole({ appId, userId: member.id, role: next }).unwrap();
+      toast.success(`${member.name} is now a ${next}`);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Could not change the role. Try again.'));
+      onAccessLost(err);
     } finally {
       setRowBusy(null);
     }
@@ -140,29 +256,27 @@ export const Members: React.FC<MembersProps> = ({ appId }) => {
     if (!toRemove) {
       return;
     }
-    setRowBusy(toRemove.id);
+    const member = toRemove;
+    setRowBusy(member.id);
+    setRemoveOpen(false);
     try {
-      const result = await dispatch(removeAppMember({ appId, userId: toRemove.id }));
-      if (removeAppMember.fulfilled.match(result)) {
-        toast.success(`${toRemove.name} removed`);
-        setRemoveOpen(false);
-      } else {
-        toast.error(rejectedMessage(result.payload, 'Could not remove the member. Try again.'));
+      await exitRow(member);
+      // Optimistic: the row leaves the cache at once and comes back on error.
+      await removeMember({ appId, userId: member.id }).unwrap();
+      toast.success(`${member.name} removed`);
+    } catch (err) {
+      restoreRow(member);
+      if (getApiErrorCode(err) === 'app.member-not-found') {
+        // Already gone (removed elsewhere): just resync the list.
+        void refetch();
+        return;
       }
+      toast.error(getApiErrorMessage(err, 'Could not remove the member. Try again.'));
+      onAccessLost(err);
     } finally {
       setRowBusy(null);
     }
   };
-
-  const sorted = [...members].sort((a, b) => {
-    if (a.role === 'owner') {
-      return -1;
-    }
-    if (b.role === 'owner') {
-      return 1;
-    }
-    return a.name.localeCompare(b.name);
-  });
 
   return (
     <div ref={root} className="space-y-6">
@@ -228,39 +342,50 @@ export const Members: React.FC<MembersProps> = ({ appId }) => {
         <PanelHeader
           title="Members"
           description={
-            fetching && members.length === 0
+            !members
               ? 'Loading members'
-              : `${members.length} ${members.length === 1 ? 'person has' : 'people have'} access to this app.`
+              : `${count} ${count === 1 ? 'person has' : 'people have'} access to this app.`
           }
           actions={
             <Button
               variant="ghost"
               size="sm"
               icon={<RiRefreshLine size={16} />}
-              onClick={() => void load()}
-              disabled={fetching}
+              onClick={() => void refetch()}
+              loading={isFetching && !!members}
+              disabled={isFetching}
             >
               Refresh
             </Button>
           }
         />
 
-        {loadError && members.length === 0 ? (
-          <PanelBody>
-            <Callout
-              tone="bad"
-              title="Members could not be loaded"
-              action={
-                <Button variant="secondary" size="sm" onClick={() => void load()}>
-                  Try again
-                </Button>
-              }
-            >
-              {loadError}
+        {isError && !isFetching && members && (
+          <PanelBody className="border-b border-line">
+            <Callout tone="signal" title="Showing the last list that loaded">
+              {getApiErrorMessage(error, 'Could not refresh members.')}
             </Callout>
           </PanelBody>
-        ) : fetching && members.length === 0 ? (
-          <SkeletonRows rows={3} />
+        )}
+
+        {!members ? (
+          isError && !isFetching ? (
+            <PanelBody>
+              <Callout
+                tone="bad"
+                title="Members could not be loaded"
+                action={
+                  <Button variant="secondary" size="sm" onClick={() => void refetch()}>
+                    Try again
+                  </Button>
+                }
+              >
+                {getApiErrorMessage(error, 'Could not load members. Try again.')}
+              </Callout>
+            </PanelBody>
+          ) : (
+            <LoadingBlock size="sm" label="Loading members" className="min-h-[16rem]" />
+          )
         ) : sorted.length === 0 ? (
           <EmptyState
             icon={<RiTeamLine size={22} />}
@@ -293,7 +418,9 @@ export const Members: React.FC<MembersProps> = ({ appId }) => {
                   <TR key={m.id} data-member={m.id}>
                     <TD>
                       <div className="flex min-w-0 items-center gap-3">
-                        <Avatar name={m.name} email={m.email} size={32} />
+                        <span data-avatar className="inline-flex shrink-0">
+                          <Avatar name={m.name} email={m.email} size={32} />
+                        </span>
                         <div className="min-w-0">
                           <p className="flex items-center gap-2 truncate font-semibold text-ink">
                             <span className="truncate">{m.name}</span>
@@ -304,22 +431,24 @@ export const Members: React.FC<MembersProps> = ({ appId }) => {
                       </div>
                     </TD>
                     <TD>
-                      {isOwner ? (
-                        <Badge tone="primary">Owner</Badge>
-                      ) : canManage ? (
-                        <Select
-                          aria-label={`Role for ${m.name}`}
-                          value={m.role}
-                          onChange={(e) => void onRoleChange(m, e.target.value as ShareRole)}
-                          disabled={rowBusy === m.id}
-                          className="h-8 w-36 text-xs"
-                        >
-                          <option value="viewer">Viewer</option>
-                          <option value="moderator">Moderator</option>
-                        </Select>
-                      ) : (
-                        <Badge>{m.role === 'moderator' ? 'Moderator' : 'Viewer'}</Badge>
-                      )}
+                      <span data-role={m.id} className="inline-flex origin-left">
+                        {isOwner ? (
+                          <Badge tone="primary">Owner</Badge>
+                        ) : canManage ? (
+                          <Select
+                            aria-label={`Role for ${m.name}`}
+                            value={m.role}
+                            onChange={(e) => void onRoleChange(m, e.target.value as ShareRole)}
+                            disabled={rowBusy === m.id}
+                            className="h-8 w-36 text-xs"
+                          >
+                            <option value="viewer">Viewer</option>
+                            <option value="moderator">Moderator</option>
+                          </Select>
+                        ) : (
+                          <Badge>{m.role === 'moderator' ? 'Moderator' : 'Viewer'}</Badge>
+                        )}
+                      </span>
                     </TD>
                     <TD className="hidden whitespace-nowrap text-ink-soft md:table-cell">
                       <span className="tabular">{formatDate(m.joined_at)}</span>
@@ -352,9 +481,8 @@ export const Members: React.FC<MembersProps> = ({ appId }) => {
 
       <ConfirmDialog
         open={removeOpen}
-        onClose={() => rowBusy === null && setRemoveOpen(false)}
+        onClose={() => setRemoveOpen(false)}
         onConfirm={onRemove}
-        loading={toRemove !== null && rowBusy === toRemove.id}
         title="Remove this member?"
         description={
           <>

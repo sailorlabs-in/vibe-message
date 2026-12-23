@@ -31,6 +31,9 @@ Status colour is semantic only: amber = waiting/in flight, green = done, red = f
 - **Geist** (`font-sans`): the whole UI and body text.
 - **Instrument Serif** (`font-display`, weight 400 only): large headlines on the landing and legal pages. Never in the app screens, never for body text, never italicised for emphasis.
 - **Geist Mono** (`font-mono`): only real code, keys, ids, cron expressions and endpoints.
+- **Caveat** (`font-hand`, weight 500–600): a subtle handwritten accent for short margin notes on the landing page only (e.g. "free while you build", "your servers, your data"), at most 2–4 per page, `text-xl`–`text-2xl`, in `text-ink-soft` or `text-signal-ink`, often paired with a small hand-drawn SVG arrow. Never for headings, buttons, body copy or anything in the app.
+
+One family per style: every serif is Instrument Serif, every sans is Geist, every script is Caveat. Do not introduce another font of a style already in use.
 
 - Scale: `text-2xs` 12, `xs` 13, `sm` 14, `base` 16, `lg` 20, `xl` 25, `2xl` 31, `3xl` 39, `4xl` 49, `5xl` 61, `6xl` 76.
 - App page titles: `text-2xl sm:text-3xl font-extrabold` (Geist). Marketing headlines: `font-display font-normal tracking-[-0.01em]`, one step larger than a sans would be (`text-4xl sm:text-5xl` for sections, up to `lg:text-[5.25rem]` for the hero).
@@ -48,7 +51,7 @@ Status colour is semantic only: amber = waiting/in flight, green = done, red = f
 
 ## Components (`@/components/ui`): use these, do not re-create them
 
-`Button` (`variant`: primary | ink | secondary | ghost | danger; `size`: sm | md | lg; `loading`; `icon`), `ButtonLink`, `IconButton` (requires `label`), `Field` (render-prop: `<Field label error hint>{(p) => <Input {...p} />}</Field>`), `Input`, `Textarea`, `Select`, `Checkbox`, `Switch`, `Badge` (`tone`, `dot`, `live`), `StatusBadge` (maps backend status strings), `Panel`, `PanelHeader`, `PanelBody`, `PageHeader`, `DescriptionList`, `Modal` (`open onClose title description footer size dismissible`), `ConfirmDialog` (`open onClose onConfirm loading title description confirmLabel variant`), `Tabs` (GSAP indicator), `Segmented`, `Menu` (portalled dropdown; `trigger` render-prop gets `ref`), `Table`/`THead`/`TBody`/`TR`/`TH`/`TD`, `EmptyState`, `Skeleton`, `SkeletonRows`, `Callout`, `Avatar`, `Kbd`, `CopyButton`, `CopyField` (`secret` masks + reveal), `CodeBlock` (`samples` array => tabs), `NotificationCard` (`variant` desktop | mobile), `CountUp`, `Spinner`, `LoadingBlock`.
+`Button` (`variant`: primary | ink | secondary | ghost | danger; `size`: sm | md | lg; `loading`; `icon`), `ButtonLink`, `IconButton` (requires `label`), `Field` (render-prop: `<Field label error hint>{(p) => <Input {...p} />}</Field>`), `Input`, `Textarea`, `Select`, `Checkbox`, `Switch`, `Badge` (`tone`, `dot`, `live`), `StatusBadge` (maps backend status strings), `Panel`, `PanelHeader`, `PanelBody`, `PageHeader`, `DescriptionList`, `Modal` (`open onClose title description footer size dismissible`), `ConfirmDialog` (`open onClose onConfirm loading title description confirmLabel variant`), `Tabs` (GSAP indicator), `Segmented`, `Menu` (portalled dropdown; `trigger` render-prop gets `ref`), `Table`/`THead`/`TBody`/`TR`/`TH`/`TD`, `EmptyState`, `Skeleton`, `SkeletonRows`, `Callout`, `Avatar`, `Kbd`, `CopyButton`, `CopyField` (`secret` masks + reveal), `CodeBlock` (`samples` array => tabs; set each sample's `language` (ts, tsx, js, json, bash, py, env, yaml, html, http, nginx, docker, cron) for syntax colours), `NotificationCard` (`variant` desktop | mobile), `CountUp`, `Spinner`, `LoadingBlock` (renders `DispatchLoader`), `DispatchLoader`, `RouteTransition`, `useStaggerIn`.
 
 Icons: `@remixicon/react` (`Ri*Line`, size 16–20). Notification icons chosen by users stay Solar via `renderSolarOrCustom` / `SOLAR_PRESETS` in `@/utils/solarIcons`.
 
@@ -56,13 +59,26 @@ Toasts: `react-hot-toast` (`toast.success`, `toast.error`). Already styled globa
 
 ## Motion (GSAP)
 
-Import only from `@/lib/gsap` (`gsap`, `ScrollTrigger`, `useGSAP`, `DUR`, `EASE`, `MQ`, `motion`). Do not use the `motion` npm package or CSS keyframe libraries.
+The product owner wants a lively, animated product. Motion is a feature here, but it must stay smooth, purposeful and interruptible.
 
-1. **One orchestrated moment per page at most.** The landing hero owns the big one. App screens get none on load, except `CountUp` on the dashboard's numbers.
-2. **Motion answers actions:** opening/closing (Modal, Menu, drawer already do this), switching tabs (Tabs does), a row appearing after "Create"/"Send", a delivery tick, copy confirmation. 140–320 ms, `power3.out`, exits faster than entrances.
-3. **No scroll-triggered fade-up on every section.** ScrollTrigger is allowed on the landing page for at most two purposeful scenes (e.g. a scrubbed timezone sweep), never as generic reveal-on-scroll.
-4. Always animate inside `useGSAP(() => {...}, { scope: ref, dependencies })`; use `contextSafe` for handlers. Respect reduced motion: `if (motion.reduced()) { gsap.set(...final state); return; }` or `gsap.matchMedia()` with `MQ.motionOk`.
-5. Animate transforms and opacity only.
+Import only from `@/lib/gsap` (`gsap`, `ScrollTrigger`, `MotionPathPlugin`, `useGSAP`, `DUR`, `EASE`, `MQ`, `motion`). Do not use the `motion` npm package or CSS keyframe libraries.
+
+Built in (you get these for free, do not re-implement):
+
+- `RouteTransition` (in both layouts): every screen's direct children rise in with a stagger on route change.
+- `TBody`: rows stagger in the first time data arrives.
+- `Modal`, `Menu`, `Tabs`, mobile drawers, `CopyButton`, `CountUp`.
+- `LoadingBlock` / `DispatchLoader`: the live loading scene. Use it for every region or route loading state (`size="sm"` inside panels, `md` default, `lg` full screen). Use `SkeletonRows` only where the layout shape matters (tables refreshing in place). Use `<Spinner>` only inside buttons.
+- `useStaggerIn(ref, selector, ready)`: stagger any list or grid in once data is ready.
+
+Add on top, where it helps understanding:
+
+1. Answer every action: a created row highlights, a deleted row collapses out, a toggled status badge pops, a saved form's button confirms, a sent push lifts away.
+2. Numbers that matter count up (`CountUp`); progress and usage meters fill from 0 on first view.
+3. Content swaps (filters, tabs, step changes) crossfade or slide 8–16 px; never jump.
+4. The landing page may use ScrollTrigger scenes, scrubbed timelines, masked headline reveals and magnetic CTAs.
+5. Always animate inside `useGSAP(() => {...}, { scope: ref, dependencies })`; use `contextSafe` for handlers. Transforms and opacity only. Wrap moving layers in a clip box so nothing ever widens the page (no horizontal scrollbar at any width, at any moment of an animation).
+6. Reduced motion: `if (motion.reduced()) { /* final state */ return; }` or `gsap.matchMedia()` with `MQ.motionOk`. Durations 140–600 ms in the app (`DUR`), exits faster than entrances; longer stories only on the landing page.
 
 ## Writing
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
   RiCodeSSlashLine,
@@ -9,19 +9,26 @@ import {
   RiTimeLine,
   RiCloseCircleLine,
 } from '@remixicon/react';
-import ApiRequest from '@/utils/ApiRequest';
-import { useAppDispatch, useAppSelector } from '@/store/store';
-import { clearAppNotifications } from '@/store/slices/appsSlice';
+import {
+  getApiErrorMessage,
+  useClearAppNotificationsMutation,
+  useDeleteNotificationMutation,
+  useGetAppQuery,
+  useGetNotificationHistoryQuery,
+  useGetScheduledNotificationsQuery,
+  type NotificationRecord,
+} from '@/store/api';
 import {
   Badge,
   Button,
+  Callout,
   ConfirmDialog,
   EmptyState,
   IconButton,
   Input,
+  LoadingBlock,
   PanelHeader,
   Segmented,
-  SkeletonRows,
   Table,
   TBody,
   TD,
@@ -30,17 +37,11 @@ import {
   TR,
 } from '@/components/ui';
 import { renderSolarOrCustom } from '@/utils/solarIcons';
+import { gsap, useGSAP, DUR, EASE, motion } from '@/lib/gsap';
 import { cn } from '@/utils/cn';
 import { PayloadPreviewModal } from './PayloadPreviewModal';
 import { HistoryDetail, audienceLabel, type HistoryNotification } from './HistoryDetail';
-import {
-  formatPushDateTime,
-  isCancelled,
-  pushErrorMessage,
-  readStoredPayload,
-  readTargets,
-  relativeTime,
-} from './PushUtils';
+import { formatPushDateTime, readStoredPayload, readTargets, relativeTime } from './PushUtils';
 
 interface NotificationHistoryProps {
   appId: string;
@@ -50,19 +51,60 @@ interface NotificationHistoryProps {
 type TypeFilter = 'all' | 'visible' | 'silent';
 
 const PAGE_SIZE = 20;
+const EMPTY: NotificationRecord[] = [];
+/** How long a row that arrived on a refetch keeps its "New" tag. */
+const FRESH_FOR_MS = 4500;
+
+/** Thin indeterminate bar under the header while a background refetch runs. */
+const FetchingBar: React.FC<{ active: boolean }> = ({ active }) => {
+  const track = useRef<HTMLDivElement>(null);
+  useGSAP(
+    () => {
+      if (!active || !track.current || motion.reduced()) {
+        return;
+      }
+      const q = gsap.utils.selector(track);
+      gsap.fromTo(
+        q('[data-sweep]'),
+        { xPercent: -100 },
+        { xPercent: 340, duration: 1.1, ease: 'power1.inOut', repeat: -1 }
+      );
+      gsap.fromTo(track.current, { autoAlpha: 0 }, { autoAlpha: 1, duration: DUR.micro });
+    },
+    { scope: track, dependencies: [active], revertOnUpdate: true }
+  );
+  return (
+    <div
+      ref={track}
+      aria-hidden
+      className={cn('relative h-0.5 overflow-hidden', active ? 'visible' : 'invisible')}
+    >
+      <span data-sweep className="absolute inset-y-0 left-0 w-1/4 rounded-full bg-primary/70" />
+    </div>
+  );
+};
 
 /** Sent notifications (History tab) or upcoming scheduled ones (Scheduled tab). */
 export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
   appId,
   isScheduled = false,
 }) => {
-  const dispatch = useAppDispatch();
-  const { selectedApp } = useAppSelector((state) => state.apps);
-  const isViewer = selectedApp?.currentUserRole === 'viewer';
-  const appName = selectedApp?.name || 'App';
+  const { data: app } = useGetAppQuery(appId);
+  const isViewer = app?.currentUserRole === 'viewer';
+  const appName = app?.name || 'App';
 
-  const [notifications, setNotifications] = useState<HistoryNotification[]>([]);
-  const [loading, setLoading] = useState(true);
+  // One of the two lists, by tab. Both share the `Notifications:<appId>` tag.
+  const historyQuery = useGetNotificationHistoryQuery(appId, { skip: isScheduled });
+  const scheduledQuery = useGetScheduledNotificationsQuery(appId, { skip: !isScheduled });
+  const list = isScheduled ? scheduledQuery : historyQuery;
+  // `currentData`: never the previous app's list while this one loads.
+  const notifications = list.currentData ?? EMPTY;
+  const firstLoad = list.currentData === undefined && !list.isError;
+  const refreshing = list.isFetching && !firstLoad;
+
+  const [deleteNotification, { isLoading: deleting }] = useDeleteNotificationMutation();
+  const [clearNotifications, { isLoading: clearing }] = useClearAppNotificationsMutation();
+
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [page, setPage] = useState(0);
@@ -73,35 +115,49 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
   const [previewOpen, setPreviewOpen] = useState(false);
 
   const [confirmClear, setConfirmClear] = useState(false);
-  const [clearing, setClearing] = useState(false);
   const [toDelete, setToDelete] = useState<HistoryNotification | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  /** True while the deleted row animates out, before the request starts. */
+  const [exiting, setExiting] = useState(false);
 
-  const fetchNotifications = useCallback(async () => {
-    try {
-      setLoading(true);
-      const url = isScheduled
-        ? `/apps/${appId}/notifications?scheduled=true`
-        : `/apps/${appId}/notifications`;
-      const res = await ApiRequest(url, 'get');
-      setNotifications(Array.isArray(res?.data) ? res.data : []);
-    } catch (error) {
-      if (isCancelled(error)) {
-        return;
-      }
-      toast.error(
-        isScheduled ? 'Failed to load scheduled messages' : 'Failed to load notifications history'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [appId, isScheduled]);
+  const root = useRef<HTMLElement>(null);
+  const { contextSafe } = useGSAP({ scope: root });
 
+  // Rows that arrive on a refetch (not the first load) get a "New" tag for a moment.
+  const known = useRef<Set<number> | null>(null);
+  const [fresh, setFresh] = useState<Set<number>>(() => new Set());
+  const freshTimers = useRef<number[]>([]);
   useEffect(() => {
     setPage(0);
-    fetchNotifications();
-  }, [fetchNotifications]);
+    known.current = null;
+  }, [appId, isScheduled]);
+  useEffect(() => () => freshTimers.current.forEach((t) => window.clearTimeout(t)), []);
+  useEffect(() => {
+    const current = list.currentData;
+    if (!current) {
+      return;
+    }
+    if (known.current === null) {
+      known.current = new Set(current.map((n) => n.id));
+      return;
+    }
+    const seen = known.current;
+    const added = current.filter((n) => !seen.has(n.id)).map((n) => n.id);
+    added.forEach((id) => seen.add(id));
+    if (added.length === 0) {
+      return;
+    }
+    setFresh((prev) => new Set([...prev, ...added]));
+    freshTimers.current.push(
+      window.setTimeout(() => {
+        setFresh((prev) => {
+          const next = new Set(prev);
+          added.forEach((id) => next.delete(id));
+          return next;
+        });
+      }, FRESH_FOR_MS)
+    );
+  }, [list.currentData]);
 
   // Decrypt once per list for titles; rows that cannot be read show a neutral label.
   const summaries = useMemo(() => {
@@ -158,24 +214,71 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
     setDeleteOpen(true);
   };
 
+  /** Row positions captured before a removal, replayed as a FLIP slide after it. */
+  const flipFrom = useRef<Map<string, number> | null>(null);
+
+  const rowsOf = () =>
+    Array.from(root.current?.querySelectorAll<HTMLElement>('tr[data-row]') ?? []);
+
+  /** Animates the deleted row out sideways; resolves when it is gone (at once if reduced). */
+  const animateRowOut = contextSafe((id: number) => {
+    const row = root.current?.querySelector<HTMLElement>(`tr[data-row="${id}"]`);
+    if (!row || motion.reduced()) {
+      return Promise.resolve();
+    }
+    flipFrom.current = new Map(
+      rowsOf().map((r) => [r.dataset.row as string, r.getBoundingClientRect().top])
+    );
+    return new Promise<void>((resolve) => {
+      gsap.to(row, {
+        autoAlpha: 0,
+        x: -28,
+        duration: 0.24,
+        ease: EASE.in,
+        onComplete: resolve,
+      });
+    });
+  });
+
+  /** Every visible row leaves with a quick stagger (clear history). Returns an undo. */
+  const animateAllOut = contextSafe(() => {
+    const rowsEls = rowsOf();
+    if (!rowsEls.length || motion.reduced()) {
+      return { done: Promise.resolve(), undo: () => undefined };
+    }
+    const done = new Promise<void>((resolve) => {
+      gsap.to(rowsEls, {
+        autoAlpha: 0,
+        x: -20,
+        duration: 0.2,
+        stagger: Math.min(0.025, 0.3 / rowsEls.length),
+        ease: EASE.in,
+        onComplete: resolve,
+      });
+    });
+    return {
+      done,
+      undo: () =>
+        gsap.to(rowsEls, {
+          autoAlpha: 1,
+          x: 0,
+          duration: DUR.enter,
+          ease: EASE.out,
+          clearProps: 'transform,opacity,visibility',
+        }),
+    };
+  });
+
   const handleClearHistory = async () => {
-    setClearing(true);
+    const motionOut = animateAllOut();
     try {
-      const result = await dispatch(clearAppNotifications(appId));
-      if (clearAppNotifications.fulfilled.match(result)) {
-        toast.success('Notification history cleared');
-        setConfirmClear(false);
-        setDetailOpen(false);
-        fetchNotifications();
-      } else {
-        toast.error(
-          typeof result.payload === 'string' && result.payload
-            ? result.payload
-            : 'Failed to clear notification history.'
-        );
-      }
-    } finally {
-      setClearing(false);
+      await Promise.all([clearNotifications(appId).unwrap(), motionOut.done]);
+      toast.success('Notification history cleared');
+      setConfirmClear(false);
+      setDetailOpen(false);
+    } catch (error) {
+      motionOut.undo();
+      toast.error(getApiErrorMessage(error, 'Failed to clear notification history.'));
     }
   };
 
@@ -183,28 +286,124 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
     if (!toDelete) {
       return;
     }
-    setDeleting(true);
+    const id = toDelete.id;
+    if (exiting || deleting) {
+      return;
+    }
+    setExiting(true);
+    await animateRowOut(id);
+    setExiting(false);
     try {
-      await ApiRequest(`/apps/${appId}/notifications/${toDelete.id}`, 'delete');
+      // Optimistic: the row leaves the cache now and comes back if the call fails.
+      await deleteNotification({ appId, notificationId: id }).unwrap();
       toast.success(isScheduled ? 'Scheduled notification cancelled' : 'Notification deleted');
-      if (detail?.id === toDelete.id) {
+      if (detail?.id === id) {
         setDetailOpen(false);
       }
       setDeleteOpen(false);
-      fetchNotifications();
     } catch (error) {
+      flipFrom.current = null;
       toast.error(
-        pushErrorMessage(
+        getApiErrorMessage(
           error,
           isScheduled
             ? 'Failed to cancel the scheduled notification.'
             : 'Failed to delete the notification.'
         )
       );
-    } finally {
-      setDeleting(false);
     }
   };
+
+  const rowKey = rows.map((n) => n.id).join(',');
+
+  // After a delete: the rows below slide up into the gap (FLIP), new arrivals fade in.
+  useGSAP(
+    () => {
+      const before = flipFrom.current;
+      flipFrom.current = null;
+      if (!before || motion.reduced()) {
+        return;
+      }
+      rowsOf().forEach((row) => {
+        const top = before.get(row.dataset.row as string);
+        if (top === undefined) {
+          gsap.fromTo(row, { autoAlpha: 0 }, { autoAlpha: 1, duration: DUR.enter, delay: 0.1 });
+          return;
+        }
+        const dy = top - row.getBoundingClientRect().top;
+        if (Math.abs(dy) > 0.5) {
+          gsap.fromTo(
+            row,
+            { y: dy },
+            { y: 0, duration: 0.38, ease: EASE.out, clearProps: 'transform' }
+          );
+        }
+      });
+    },
+    { scope: root, dependencies: [rowKey] }
+  );
+
+  // Rows that arrived on a refetch drop in and their "New" tag pops.
+  const animatedFresh = useRef<Set<number>>(new Set());
+  useGSAP(
+    () => {
+      const ids = [...fresh].filter((id) => !animatedFresh.current.has(id));
+      ids.forEach((id) => animatedFresh.current.add(id));
+      if (!ids.length || !root.current || motion.reduced()) {
+        return;
+      }
+      const q = gsap.utils.selector(root);
+      ids.forEach((id, i) => {
+        gsap.fromTo(
+          q(`tr[data-row="${id}"]`),
+          { autoAlpha: 0, y: -12 },
+          {
+            autoAlpha: 1,
+            y: 0,
+            duration: 0.4,
+            delay: i * 0.05,
+            ease: EASE.out,
+            clearProps: 'transform,opacity,visibility',
+          }
+        );
+        gsap.fromTo(
+          q(`[data-new-badge="${id}"]`),
+          { scale: 0.3, autoAlpha: 0 },
+          { scale: 1, autoAlpha: 1, duration: 0.5, delay: 0.15 + i * 0.05, ease: 'back.out(3)' }
+        );
+      });
+    },
+    { scope: root, dependencies: [fresh] }
+  );
+
+  // Filter and page changes: the visible rows rise in again (typing in search does not).
+  const lastView = useRef(`${typeFilter}:${currentPage}`);
+  useGSAP(
+    () => {
+      const view = `${typeFilter}:${currentPage}`;
+      if (lastView.current === view) {
+        return;
+      }
+      lastView.current = view;
+      const rowsEls = rowsOf();
+      if (!rowsEls.length || motion.reduced()) {
+        return;
+      }
+      gsap.fromTo(
+        rowsEls,
+        { autoAlpha: 0, y: 8 },
+        {
+          autoAlpha: 1,
+          y: 0,
+          duration: DUR.enter,
+          stagger: Math.min(0.025, 0.3 / rowsEls.length),
+          ease: EASE.out,
+          clearProps: 'transform,opacity,visibility',
+        }
+      );
+    },
+    { scope: root, dependencies: [typeFilter, currentPage] }
+  );
 
   const title = isScheduled ? 'Scheduled notifications' : 'Notification history';
   const description = isScheduled
@@ -212,7 +411,7 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
     : 'Your latest 100 notifications, newest first. Open one to see delivery per device.';
 
   return (
-    <section className="rounded-panel border border-line bg-surface" aria-label={title}>
+    <section ref={root} className="rounded-panel border border-line bg-surface" aria-label={title}>
       <PanelHeader
         title={title}
         description={description}
@@ -221,9 +420,9 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
             <Button
               variant="secondary"
               size="sm"
-              icon={<RiRefreshLine size={16} className={cn(loading && 'animate-spin')} />}
-              onClick={fetchNotifications}
-              disabled={loading}
+              icon={<RiRefreshLine size={16} className={cn(list.isFetching && 'animate-spin')} />}
+              onClick={() => list.refetch()}
+              disabled={list.isFetching || list.isUninitialized}
             >
               Refresh
             </Button>
@@ -242,6 +441,7 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
           </>
         }
       />
+      <FetchingBar active={refreshing} />
 
       {notifications.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
@@ -284,8 +484,34 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
         </div>
       )}
 
-      {loading && notifications.length === 0 ? (
-        <SkeletonRows rows={4} />
+      {firstLoad ? (
+        <LoadingBlock
+          size="sm"
+          label={isScheduled ? 'Loading scheduled notifications' : 'Loading notification history'}
+        />
+      ) : list.isError && !list.currentData ? (
+        <div className="px-5 py-5">
+          <Callout
+            tone="bad"
+            title={
+              isScheduled
+                ? 'Failed to load scheduled messages'
+                : 'Failed to load notifications history'
+            }
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<RiRefreshLine size={16} />}
+                onClick={() => list.refetch()}
+              >
+                Retry
+              </Button>
+            }
+          >
+            {getApiErrorMessage(list.error, 'Check your connection and try again.')}
+          </Callout>
+        </div>
       ) : notifications.length === 0 ? (
         <EmptyState
           icon={isScheduled ? <RiTimeLine size={20} /> : <RiNotificationOffLine size={20} />}
@@ -317,7 +543,7 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
         />
       ) : (
         <>
-          <Table aria-busy={loading || undefined}>
+          <Table aria-busy={list.isFetching || undefined}>
             <THead>
               <tr>
                 <TH>Notification</TH>
@@ -336,6 +562,7 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
                 return (
                   <TR
                     key={n.id}
+                    data-row={n.id}
                     interactive
                     tabIndex={0}
                     aria-label={`Open notification #${n.id}`}
@@ -362,13 +589,20 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
                           )}
                         </span>
                         <div className="min-w-0">
-                          <p className="truncate font-semibold text-ink">
-                            {p?.title || (
-                              <span className="font-normal text-ink-muted">
-                                Notification #{n.id}
+                          <div className="flex min-w-0 items-center gap-2">
+                            <p className="truncate font-semibold text-ink">
+                              {p?.title || (
+                                <span className="font-normal text-ink-muted">
+                                  Notification #{n.id}
+                                </span>
+                              )}
+                            </p>
+                            {fresh.has(n.id) && (
+                              <span data-new-badge={n.id} className="inline-flex shrink-0">
+                                <Badge tone="primary">New</Badge>
                               </span>
                             )}
-                          </p>
+                          </div>
                           <p className="truncate text-xs text-ink-muted">
                             {p ? p.body || 'No body' : 'Encrypted payload. Open to decrypt.'}
                           </p>
@@ -485,7 +719,7 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
         onConfirm={handleDelete}
-        loading={deleting}
+        loading={deleting || exiting}
         title={isScheduled ? 'Cancel scheduled notification?' : 'Delete notification?'}
         description={
           isScheduled

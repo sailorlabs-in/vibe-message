@@ -1,20 +1,23 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { skipToken } from '@reduxjs/toolkit/query/react';
 import { RiAppsLine, RiArrowLeftSLine, RiSendPlaneLine } from '@remixicon/react';
-import { useAppDispatch, useAppSelector } from '@/store/store';
-import { clearSelectedApp, fetchAppById } from '@/store/slices/appsSlice';
-import { systemService } from '@/utils/systemService';
+import { useAppSelector } from '@/store/store';
+import { getApiErrorMessage, useGetAppQuery, useGetSystemSettingsQuery } from '@/store/api';
 import {
   Badge,
   Button,
   ButtonLink,
+  Callout,
   EmptyState,
+  LoadingBlock,
   PageHeader,
-  Skeleton,
+  Spinner,
   StatusBadge,
   Tabs,
   type TabItem,
 } from '@/components/ui';
+import { gsap, useGSAP, DUR, motion } from '@/lib/gsap';
 import { PushComposer } from './PushComposer';
 import { NotificationHistory } from './NotificationHistory';
 import { DripCampaigns } from './DripCampaigns';
@@ -25,11 +28,10 @@ import {
   type AppDetailsTab,
   ROLE_LABEL,
   getAppPermissions,
+  isAppAccessError,
   isAppDetailsTab,
-  rejectedMessage,
+  isAppGoneError,
 } from './AppDetailsShared';
-
-type LoadState = { status: 'loading' } | { status: 'ready' } | { status: 'error'; message: string };
 
 const BackLink: React.FC = () => (
   <Link
@@ -41,30 +43,20 @@ const BackLink: React.FC = () => (
   </Link>
 );
 
-const AppDetailsLoading: React.FC = () => (
-  <div aria-busy="true" aria-label="Loading app">
-    <div className="mb-8 space-y-3">
-      <Skeleton className="h-4 w-16" />
-      <Skeleton className="h-9 w-64" />
-      <Skeleton className="h-4 w-80 max-w-full" />
-    </div>
-    <Skeleton className="mb-6 h-11 w-full" />
-    <Skeleton className="mb-6 h-24 w-full rounded-panel" />
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-      <Skeleton className="h-72 rounded-panel" />
-      <Skeleton className="h-72 rounded-panel" />
-    </div>
-  </div>
-);
-
 export const AppDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const dispatch = useAppDispatch();
-  const app = useAppSelector((s) => s.apps.selectedApp);
   const user = useAppSelector((s) => s.auth.user);
-  const [load, setLoad] = useState<LoadState>({ status: 'loading' });
-  const [globalRetention, setGlobalRetention] = useState<number | null>(null);
   const [params, setParams] = useSearchParams();
+
+  const { currentData, error, isError, isFetching, refetch } = useGetAppQuery(id ?? skipToken);
+  // Default retention is only shown as a hint, so a failed request just hides the number.
+  const { data: settings } = useGetSystemSettingsQuery();
+  const globalRetention = settings?.default_retention_days ?? null;
+
+  const statusRef = useRef<HTMLSpanElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const prevActive = useRef<{ id: string; active: boolean } | null>(null);
+  const prevTab = useRef<AppDetailsTab | null>(null);
 
   const rawTab = params.get('tab');
   const tab: AppDetailsTab = isAppDetailsTab(rawTab) ? rawTab : 'overview';
@@ -87,54 +79,96 @@ export const AppDetails: React.FC = () => {
     [setParams]
   );
 
-  const loadApp = useCallback(async () => {
-    if (!id) {
-      return;
-    }
-    setLoad({ status: 'loading' });
-    const result = await dispatch(fetchAppById(id));
-    if (fetchAppById.fulfilled.match(result)) {
-      setLoad({ status: 'ready' });
-    } else {
-      setLoad({
-        status: 'error',
-        message: rejectedMessage(result.payload, 'Could not load this app. Try again.'),
-      });
-    }
-  }, [dispatch, id]);
+  // Only trust cached data once it is the app in the URL.
+  const current = currentData && currentData.public_app_id === id ? currentData : null;
 
-  useEffect(() => {
-    void loadApp();
-    return () => {
-      dispatch(clearSelectedApp());
-    };
-  }, [loadApp, dispatch]);
+  // Turning the app on or off pops the header status badge (the change is optimistic,
+  // so it lands the moment the switch flips).
+  useGSAP(
+    () => {
+      if (!current) {
+        return;
+      }
+      const prev = prevActive.current;
+      prevActive.current = { id: current.public_app_id, active: current.is_active };
+      if (
+        !prev ||
+        prev.id !== current.public_app_id ||
+        prev.active === current.is_active ||
+        !statusRef.current ||
+        motion.reduced()
+      ) {
+        return;
+      }
+      gsap.fromTo(
+        statusRef.current,
+        { scale: 0.72, opacity: 0.4 },
+        {
+          scale: 1,
+          opacity: 1,
+          duration: DUR.enter + 0.1,
+          ease: 'back.out(2.4)',
+          clearProps: 'transform,opacity',
+        }
+      );
+    },
+    { dependencies: [current?.public_app_id, current?.is_active] }
+  );
 
-  useEffect(() => {
-    systemService
-      .getSettings()
-      .then((s) => setGlobalRetention(s.default_retention_days))
-      .catch(() => setGlobalRetention(null));
-  }, []);
-
-  // Only trust the stored app once it is the one in the URL.
-  const current = app && app.public_app_id === id ? app : null;
+  // Switching tabs crossfades the panel content up into place.
+  useGSAP(
+    () => {
+      const prev = prevTab.current;
+      prevTab.current = tab;
+      if (prev === null || prev === tab || !panelRef.current || motion.reduced()) {
+        return;
+      }
+      gsap.fromTo(
+        panelRef.current,
+        { opacity: 0, y: 10 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: DUR.enter,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+        }
+      );
+    },
+    { dependencies: [tab, !!current] }
+  );
 
   if (!current) {
-    if (load.status === 'error') {
+    if (isError && !isFetching) {
+      const gone = isAppGoneError(error);
+      const denied = isAppAccessError(error);
       return (
         <>
           <PageHeader title="App unavailable" back={<BackLink />} />
           <EmptyState
             icon={<RiAppsLine size={22} />}
-            title="This app could not be opened"
-            description={`${load.message} It may have been deleted, or you no longer have access.`}
+            title={
+              gone
+                ? 'This app no longer exists'
+                : denied
+                  ? 'You no longer have access to this app'
+                  : 'This app could not be opened'
+            }
+            description={
+              gone
+                ? 'It may have been deleted by its owner.'
+                : denied
+                  ? 'The owner may have removed you or changed your role.'
+                  : `${getApiErrorMessage(error, 'Could not load this app.')} Try again in a moment.`
+            }
             action={
               <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" onClick={() => void loadApp()}>
-                  Try again
-                </Button>
-                <ButtonLink to="/apps" variant="ghost">
+                {!gone && !denied && (
+                  <Button variant="secondary" onClick={() => void refetch()}>
+                    Try again
+                  </Button>
+                )}
+                <ButtonLink to="/apps" variant={gone || denied ? 'secondary' : 'ghost'}>
                   Back to apps
                 </ButtonLink>
               </div>
@@ -143,7 +177,7 @@ export const AppDetails: React.FC = () => {
         </>
       );
     }
-    return <AppDetailsLoading />;
+    return <LoadingBlock label="Loading app" />;
   }
 
   const perms = getAppPermissions(current, user);
@@ -167,8 +201,13 @@ export const AppDetails: React.FC = () => {
           <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <span className="min-w-0 break-words">{current.name}</span>
             <span className="flex items-center gap-2">
-              <StatusBadge status={current.is_active ? 'ACTIVE' : 'INACTIVE'} />
+              <span ref={statusRef} className="inline-flex">
+                <StatusBadge status={current.is_active ? 'ACTIVE' : 'INACTIVE'} />
+              </span>
               {perms.role && <Badge tone="primary">{ROLE_LABEL[perms.role]}</Badge>}
+              {isFetching && (
+                <Spinner size={14} className="text-ink-muted" label="Refreshing app" />
+              )}
             </span>
           </span>
         }
@@ -182,9 +221,32 @@ export const AppDetails: React.FC = () => {
         }
       />
 
+      {isError && !isFetching && (
+        <Callout
+          tone="bad"
+          title="This app could not be refreshed"
+          className="mb-6"
+          action={
+            <Button variant="secondary" size="sm" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          }
+        >
+          {isAppGoneError(error)
+            ? 'It may have been deleted. What you see is the last copy that loaded.'
+            : isAppAccessError(error)
+              ? 'Your access may have changed. What you see is the last copy that loaded.'
+              : getApiErrorMessage(error, 'Showing the last copy that loaded.')}
+        </Callout>
+      )}
+
       <Tabs label="App sections" tabs={tabs} value={tab} onChange={selectTab} className="mb-6" />
 
-      <div role="tabpanel" aria-label={tabs.find((t) => t.id === tab)?.label as string}>
+      <div
+        ref={panelRef}
+        role="tabpanel"
+        aria-label={tabs.find((t) => t.id === tab)?.label as string}
+      >
         {tab === 'overview' && (
           <AppDetailsOverview app={current} perms={perms} globalRetention={globalRetention} />
         )}

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { cn } from '@/utils/cn';
 import { CopyButton } from './Copy';
+import { tokenize } from './highlight';
 
 export interface CodeSample {
   /** Tab label, e.g. "npm", "React", "Node.js". */
@@ -20,9 +21,27 @@ export interface CodeBlockProps {
   maxHeight?: number;
 }
 
+/** Coloured spans for one sample. Memoised: tokenizing runs once per code/language pair. */
+const Highlighted: React.FC<{ code: string; language?: string }> = ({ code, language }) => {
+  const tokens = useMemo(() => tokenize(code, language), [code, language]);
+  return (
+    <code>
+      {tokens.map((t, idx) =>
+        t.type ? (
+          <span key={idx} className={`tk-${t.type}`}>
+            {t.value}
+          </span>
+        ) : (
+          <React.Fragment key={idx}>{t.value}</React.Fragment>
+        )
+      )}
+    </code>
+  );
+};
+
 /**
  * Code is always dark ink regardless of theme, so it reads as "the terminal" next to the UI.
- * No syntax highlighter: keep samples short and well formatted.
+ * Syntax colours come from the tiny tokenizer in `./highlight` (set `language` on each sample).
  */
 export const CodeBlock: React.FC<CodeBlockProps> = ({
   samples,
@@ -78,7 +97,7 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({
         className="scrollbar-thin overflow-auto p-4 font-mono text-xs leading-relaxed"
         style={{ maxHeight }}
       >
-        <code>{current.code}</code>
+        <Highlighted code={current.code} language={current.language} />
       </pre>
     </div>
   );

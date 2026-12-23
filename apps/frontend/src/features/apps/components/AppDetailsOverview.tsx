@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React from 'react';
 import { useSystem } from '@/context/SystemContext';
 import type { AppWithStats } from '@/types';
 import {
@@ -11,10 +11,10 @@ import {
   PanelHeader,
   type CodeSample,
 } from '@/components/ui';
-import { gsap, useGSAP, DUR, motion } from '@/lib/gsap';
 import { type AppPermissions, formatDate } from './AppDetailsShared';
 import { AppDetailsSettings } from './AppDetailsSettings';
 import { AppDetailsDangerZone } from './AppDetailsDangerZone';
+import { SecretKeyField } from './AppDetailsSecretField';
 
 function buildSamples(app: AppWithStats, baseUrl: string | null): CodeSample[] {
   const base = baseUrl ? `\n  baseUrl: '${baseUrl}',` : '';
@@ -84,22 +84,6 @@ export const AppDetailsOverview: React.FC<{
   globalRetention: number | null;
 }> = ({ app, perms, globalRetention }) => {
   const { isSelfHosted } = useSystem();
-  const root = useRef<HTMLDivElement>(null);
-  const secretRef = useRef<HTMLDivElement>(null);
-  const { contextSafe } = useGSAP({ scope: root });
-
-  // A new secret replaces the old one in place; a short fade-in shows the value changed.
-  const acknowledgeRotation = contextSafe(() => {
-    if (!secretRef.current || motion.reduced()) {
-      return;
-    }
-    gsap.fromTo(
-      secretRef.current,
-      { opacity: 0.25, y: 4 },
-      { opacity: 1, y: 0, duration: DUR.enter, ease: 'power3.out' }
-    );
-  });
-
   const baseUrl = isSelfHosted ? `${window.location.origin}/api` : null;
   const retention =
     app.retention_days === null
@@ -109,7 +93,7 @@ export const AppDetailsOverview: React.FC<{
       : `${app.retention_days} ${app.retention_days === 1 ? 'day' : 'days'}`;
 
   return (
-    <div ref={root} className="space-y-6">
+    <div className="space-y-6">
       {perms.isInternal && (
         <Callout title="Built-in app">
           This app delivers dashboard alerts to your own users. Its name, keys and status are
@@ -158,18 +142,17 @@ export const AppDetailsOverview: React.FC<{
                 value={app.public_key}
                 hint="Safe in client-side code. The browser SDK uses it to register devices."
               />
-              <div ref={secretRef}>
-                <CopyField
-                  label="Secret key"
-                  value={app.secret_key}
-                  secret
-                  hint={
-                    <span className="text-bad">
-                      Server only. Anyone with this key can send notifications to your users.
-                    </span>
-                  }
-                />
-              </div>
+              {/* Keyed by app so opening another app is not mistaken for a rotation. */}
+              <SecretKeyField
+                key={app.public_app_id}
+                label="Secret key"
+                value={app.secret_key}
+                hint={
+                  <span className="text-bad">
+                    Server only. Anyone with this key can send notifications to your users.
+                  </span>
+                }
+              />
             </PanelBody>
           </Panel>
 
@@ -187,7 +170,7 @@ export const AppDetailsOverview: React.FC<{
         <AppDetailsSettings app={app} perms={perms} globalRetention={globalRetention} />
       </div>
 
-      <AppDetailsDangerZone app={app} perms={perms} onSecretRotated={acknowledgeRotation} />
+      <AppDetailsDangerZone app={app} perms={perms} />
     </div>
   );
 };

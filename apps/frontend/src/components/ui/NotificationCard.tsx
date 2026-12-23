@@ -50,6 +50,7 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({
   >
     <div className="flex gap-3 p-3">
       <div
+        data-icon
         className={cn(
           'flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[9px]',
           variant === 'mobile' ? 'bg-white/10 text-[#ffb020]' : 'bg-primary-soft text-primary'

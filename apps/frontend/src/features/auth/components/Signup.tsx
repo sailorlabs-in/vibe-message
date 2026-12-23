@@ -6,7 +6,7 @@ import { useAppDispatch, useAppSelector } from '@/store/store';
 import { clearError, signupUser } from '@/store/slices/authSlice';
 import { AuthHeader, AuthLink } from './AuthHeader';
 import { PasswordInput } from './PasswordInput';
-import { useShake } from '@/features/auth/hooks/useAuthMotion';
+import { useAuthEntrance, useShake } from '@/features/auth/hooks/useAuthMotion';
 import {
   SIGNUP_PASSWORD_MIN,
   destinationFor,
@@ -35,6 +35,7 @@ export const Signup: React.FC = () => {
   const [errors, setErrors] = useState<SignupErrors>({});
   const [attempted, setAttempted] = useState(false);
   const { ref: submitRef, shake } = useShake();
+  const screenRef = useAuthEntrance();
 
   useEffect(() => {
     dispatch(clearError());
@@ -89,7 +90,7 @@ export const Signup: React.FC = () => {
       : 'We will email you a link to verify your address before you start sending.';
 
   return (
-    <>
+    <div ref={screenRef}>
       <AuthHeader title="Create account">{context}</AuthHeader>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
@@ -166,6 +167,6 @@ export const Signup: React.FC = () => {
       <p className="mt-8 text-sm text-ink-soft">
         Already have an account? <AuthLink to="/login">Sign in</AuthLink>
       </p>
-    </>
+    </div>
   );
 };

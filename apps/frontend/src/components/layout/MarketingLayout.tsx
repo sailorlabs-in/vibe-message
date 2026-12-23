@@ -2,9 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { RiCloseLine, RiMenuLine } from '@remixicon/react';
 import { useAuth } from '@/context/AuthContext';
-import { useHealthStatus } from '@/hooks/useHealthStatus';
-import { ButtonLink, IconButton } from '@/components/ui';
-import { gsap, motion } from '@/lib/gsap';
+import { HEALTH_POLL_MS, useGetHealthQuery } from '@/store/api';
+import { ButtonLink, IconButton, RouteTransition } from '@/components/ui';
+import { gsap, motion, useGSAP } from '@/lib/gsap';
 import { cn } from '@/utils/cn';
 import { Logo } from './Logo';
 import { ThemeSwitcher } from './ThemeSwitcher';
@@ -153,7 +153,9 @@ export const MarketingLayout: React.FC = () => {
       </header>
 
       <main id="main" className="flex-1">
-        <Outlet />
+        <RouteTransition>
+          <Outlet />
+        </RouteTransition>
       </main>
 
       <MarketingFooter />
@@ -161,21 +163,78 @@ export const MarketingLayout: React.FC = () => {
   );
 };
 
+type StatusKind = 'loading' | 'ok' | 'degraded' | 'error';
+
+const STATUS_LOOK: Record<StatusKind, { dot: string; text: string }> = {
+  loading: { dot: 'bg-ink-muted', text: 'Checking API status' },
+  ok: { dot: 'bg-ok', text: 'All systems delivering' },
+  degraded: { dot: 'bg-signal', text: 'Delivery degraded' },
+  error: { dot: 'bg-bad', text: 'API unreachable' },
+};
+
+/**
+ * Footer API status, polled every `HEALTH_POLL_MS`. The dot sends out a soft pulse ring
+ * while a check is in flight, then pops once as it settles into ok / degraded / down.
+ * Reduced motion: a still dot.
+ */
 const StatusLine: React.FC = () => {
-  const health = useHealthStatus();
-  const map = {
-    loading: { dot: 'bg-ink-muted', text: 'Checking API status' },
-    ok: { dot: 'bg-ok', text: 'All systems delivering' },
-    degraded: { dot: 'bg-signal', text: 'Delivery degraded' },
-    error: { dot: 'bg-bad', text: 'API unreachable' },
-  }[health.status];
+  const { data, isError, isFetching } = useGetHealthQuery(undefined, {
+    pollingInterval: HEALTH_POLL_MS,
+  });
+  const status: StatusKind = isError ? 'error' : data ? data.status : 'loading';
+  const look = STATUS_LOOK[status];
+  const root = useRef<HTMLSpanElement>(null);
+  const settledOnce = useRef(false);
+
+  // Pulse while a check is in flight.
+  useGSAP(
+    () => {
+      if (!isFetching || motion.reduced()) {
+        return;
+      }
+      gsap.fromTo(
+        '[data-ring]',
+        { scale: 1, opacity: 0.55 },
+        { scale: 2.6, opacity: 0, duration: 1.1, ease: 'power2.out', repeat: -1 }
+      );
+    },
+    { scope: root, dependencies: [isFetching], revertOnUpdate: true }
+  );
+
+  // Settle: pop the dot when the status lands (or changes).
+  useGSAP(
+    () => {
+      if (status === 'loading' || motion.reduced()) {
+        return;
+      }
+      const first = !settledOnce.current;
+      settledOnce.current = true;
+      gsap.fromTo(
+        '[data-dot]',
+        { scale: first ? 0.4 : 1.6 },
+        { scale: 1, duration: 0.45, ease: 'back.out(2.2)', clearProps: 'transform' }
+      );
+      gsap.fromTo(
+        '[data-status-text]',
+        { opacity: 0, y: 3 },
+        { opacity: 1, y: 0, duration: 0.3, ease: 'power3.out', clearProps: 'transform,opacity' }
+      );
+    },
+    { scope: root, dependencies: [status] }
+  );
+
   return (
-    <span className="inline-flex items-center gap-2 text-xs text-ink-soft">
-      <span className={cn('h-2 w-2 rounded-full', map.dot)} />
-      {map.text}
-      {health.status === 'ok' && health.responseTimeMs !== undefined && (
-        <span className="tabular text-ink-muted">({health.responseTimeMs} ms)</span>
-      )}
+    <span ref={root} className="inline-flex items-center gap-2 text-xs text-ink-soft">
+      <span className="relative inline-flex h-2 w-2 shrink-0">
+        <span data-ring className={cn('absolute inset-0 rounded-full opacity-0', look.dot)} />
+        <span data-dot className={cn('relative h-2 w-2 rounded-full', look.dot)} />
+      </span>
+      <span data-status-text>
+        {look.text}
+        {status === 'ok' && data && (
+          <span className="tabular text-ink-muted"> ({data.responseTimeMs} ms)</span>
+        )}
+      </span>
     </span>
   );
 };

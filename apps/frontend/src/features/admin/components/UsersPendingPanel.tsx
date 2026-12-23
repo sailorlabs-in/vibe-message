@@ -1,5 +1,5 @@
 import React from 'react';
-import type { User } from '@/types';
+import type { User } from '@/store/api';
 import { Avatar, Button, Panel, PanelHeader } from '@/components/ui';
 
 const SHOWN = 5;
@@ -7,12 +7,17 @@ const SHOWN = 5;
 interface UsersPendingPanelProps {
   users: User[];
   busyId: number | null;
-  onApprove: (user: User) => void;
+  /** `from` is the row element, so the screen can fly it into the table once approved. */
+  onApprove: (user: User, from: HTMLElement | null) => void;
   onBan: (user: User) => void;
   onReviewAll: () => void;
 }
 
-/** Sign-ups waiting for approval, pinned above the table so they are handled first. */
+/**
+ * Sign-ups waiting for approval, pinned above the table so they are handled first. An
+ * approved row lifts out of this panel and flies into its place in the table (see
+ * `UsersFlight`).
+ */
 export const UsersPendingPanel: React.FC<UsersPendingPanelProps> = ({
   users,
   busyId,
@@ -48,6 +53,7 @@ export const UsersPendingPanel: React.FC<UsersPendingPanelProps> = ({
         {shown.map((u) => (
           <li
             key={u.id}
+            data-pending-row={u.id}
             className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="flex min-w-0 items-center gap-3">
@@ -57,11 +63,15 @@ export const UsersPendingPanel: React.FC<UsersPendingPanelProps> = ({
                 <p className="truncate text-xs text-ink-muted">{u.email}</p>
               </div>
             </div>
-            <div className="flex shrink-0 gap-2">
+            <div data-pending-actions className="flex shrink-0 gap-2">
               <Button variant="ghost" size="sm" onClick={() => onBan(u)} disabled={busyId === u.id}>
                 Ban
               </Button>
-              <Button size="sm" onClick={() => onApprove(u)} loading={busyId === u.id}>
+              <Button
+                size="sm"
+                onClick={(e) => onApprove(u, e.currentTarget.closest('li'))}
+                loading={busyId === u.id}
+              >
                 Approve
               </Button>
             </div>

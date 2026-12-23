@@ -6,7 +6,7 @@ import { useAppDispatch, useAppSelector } from '@/store/store';
 import { clearError, loginUser } from '@/store/slices/authSlice';
 import { AuthHeader, AuthLink } from './AuthHeader';
 import { PasswordInput } from './PasswordInput';
-import { useShake } from '@/features/auth/hooks/useAuthMotion';
+import { useAuthEntrance, useShake } from '@/features/auth/hooks/useAuthMotion';
 import {
   destinationFor,
   validateEmail,
@@ -30,6 +30,7 @@ export const Login: React.FC = () => {
   const [errors, setErrors] = useState<LoginErrors>({});
   const [attempted, setAttempted] = useState(false);
   const { ref: submitRef, shake } = useShake();
+  const screenRef = useAuthEntrance();
 
   const passwordResetSuccess = !!(location.state as AuthLocationState | null)?.passwordResetSuccess;
 
@@ -63,7 +64,7 @@ export const Login: React.FC = () => {
   };
 
   return (
-    <>
+    <div ref={screenRef}>
       <AuthHeader title="Sign in">Use the email and password you signed up with.</AuthHeader>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
@@ -137,6 +138,6 @@ export const Login: React.FC = () => {
       <p className="mt-8 text-sm text-ink-soft">
         New to Vibe Message? <AuthLink to="/signup">Create account</AuthLink>
       </p>
-    </>
+    </div>
   );
 };

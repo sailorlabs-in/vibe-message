@@ -1,5 +1,6 @@
 import React from 'react';
 import { cn } from '@/utils/cn';
+import { DispatchLoader } from './DispatchLoader';
 
 export const Spinner: React.FC<{ size?: number; className?: string; label?: string }> = ({
   size = 16,
@@ -21,18 +22,16 @@ export const Spinner: React.FC<{ size?: number; className?: string; label?: stri
   </svg>
 );
 
-/** Centered spinner for a whole region or route while data loads. */
-export const LoadingBlock: React.FC<{ label?: string; className?: string }> = ({
-  label = 'Loading',
-  className,
-}) => (
-  <div
-    className={cn(
-      'flex min-h-[40vh] items-center justify-center gap-3 text-sm text-ink-muted',
-      className
-    )}
-  >
-    <Spinner size={18} label={label} />
-    <span>{label}…</span>
+/**
+ * Loading state for a whole region or route: the live dispatch loader, centred.
+ * Use `<Spinner>` only inside buttons and other small controls.
+ */
+export const LoadingBlock: React.FC<{
+  label?: string;
+  className?: string;
+  size?: 'sm' | 'md' | 'lg';
+}> = ({ label = 'Loading', className, size = 'md' }) => (
+  <div className={cn('flex min-h-[40vh] items-center justify-center px-4', className)}>
+    <DispatchLoader label={label} size={size} />
   </div>
 );

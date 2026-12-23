@@ -1,6 +1,6 @@
 import React from 'react';
 import { Badge } from '@/components/ui';
-import type { CronJob, CronJobLog } from '@/features/cron-jobs/types';
+import type { CronJob, CronJobLog } from '@/store/api';
 
 /** "12 Mar, 14:05:09": compact and unambiguous for run tables. */
 export function formatDateTime(iso: string): string {

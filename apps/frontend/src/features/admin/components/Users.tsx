@@ -1,23 +1,27 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { RiRefreshLine, RiSearchLine, RiUserSearchLine } from '@remixicon/react';
 import { useAuth } from '@/context/AuthContext';
 import { useSystem } from '@/context/SystemContext';
-import { useAppDispatch, useAppSelector } from '@/store/store';
 import {
-  approveEnterpriseKey,
-  fetchAllUsers,
-  removeUser,
-  revokeEnterpriseKey,
-  sendWarning,
-  updateAppLimit,
-  updateCronJobLimit,
-  updateRole,
-  updateStatus,
-  updateUserRetentionPermission,
-} from '@/store/slices/adminSlice';
-import type { User, UserRole, UserStatus } from '@/types';
+  getApiErrorCode,
+  getApiErrorMessage,
+  isCancelledError,
+  useApproveEnterpriseKeyMutation,
+  useDeleteUserMutation,
+  useGetAdminUsersQuery,
+  useRevokeEnterpriseKeyMutation,
+  useSendWarningMutation,
+  useUpdateUserAppLimitMutation,
+  useUpdateUserCronJobLimitMutation,
+  useUpdateUserRetentionPermissionMutation,
+  useUpdateUserRoleMutation,
+  useUpdateUserStatusMutation,
+  type User,
+  type UserRole,
+  type UserStatus,
+} from '@/store/api';
 import {
   Button,
   Callout,
@@ -25,13 +29,15 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadingBlock,
   PageHeader,
   Panel,
   Segmented,
-  SkeletonRows,
   Tabs,
 } from '@/components/ui';
+import { gsap, useGSAP, DUR, EASE, motion } from '@/lib/gsap';
 import { DeviceWipePanel } from '@/components/system/DeviceWipePanel';
+import { useApprovalFlight } from './UsersFlight';
 import { UsersLimitModal, type LimitKind } from './UsersLimitModal';
 import { UsersPendingPanel } from './UsersPendingPanel';
 import { UsersTable } from './UsersTable';
@@ -56,18 +62,31 @@ interface ConfirmState {
 
 const RELOGIN = 'It takes effect the next time they sign in.';
 
+/** The user was deleted elsewhere (another super admin, another tab). */
+const GONE_CODES = new Set(['user.not-found', 'common.not-found']);
+
 export const Users: React.FC = () => {
-  const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const { user: me } = useAuth();
   const { isSelfHosted } = useSystem();
-  const { users, loading, error } = useAppSelector((s) => s.admin);
   const [params, setParams] = useSearchParams();
+
+  // Every user, filtered client side (counts per status need the whole list).
+  const { data: users, error, isError, isLoading, isFetching, refetch } = useGetAdminUsersQuery();
+  const [updateStatus] = useUpdateUserStatusMutation();
+  const [updateRole] = useUpdateUserRoleMutation();
+  const [updateAppLimit] = useUpdateUserAppLimitMutation();
+  const [updateCronJobLimit] = useUpdateUserCronJobLimitMutation();
+  const [updateRetention] = useUpdateUserRetentionPermissionMutation();
+  const [sendWarning] = useSendWarningMutation();
+  const [removeUser] = useDeleteUserMutation();
+  const [approveKey] = useApproveEnterpriseKeyMutation();
+  const [revokeKey] = useRevokeEnterpriseKeyMutation();
 
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<RoleFilter>('all');
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [removingIds, setRemovingIds] = useState<number[]>([]);
 
   const [limit, setLimit] = useState<{ user: User; kind: LimitKind } | null>(null);
   const [warnUser, setWarnUser] = useState<User | null>(null);
@@ -75,6 +94,10 @@ export const Users: React.FC = () => {
   const [deleteTyped, setDeleteTyped] = useState('');
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [working, setWorking] = useState(false);
+
+  const tableRoot = useRef<HTMLDivElement>(null);
+  const results = useRef<HTMLDivElement>(null);
+  const highlightDelays = useRef(new Map<number, number>());
 
   const rawTab = params.get('status') as StatusTab | null;
   const tab: StatusTab = rawTab && rawTab in TAB_STATUS ? rawTab : 'all';
@@ -91,15 +114,6 @@ export const Users: React.FC = () => {
       },
       { replace: true }
     );
-
-  const load = useCallback(async () => {
-    await dispatch(fetchAllUsers(undefined));
-    setLoaded(true);
-  }, [dispatch]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const list = useMemo(() => users ?? [], [users]);
   const counts = useMemo(
@@ -121,39 +135,86 @@ export const Users: React.FC = () => {
       .filter((u) => !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q));
   }, [list, tab, role, query]);
 
+  const flight = useApprovalFlight(list, tableRoot, highlightDelays);
+
+  // Filter, search and status-tab changes crossfade the results instead of jumping.
+  const filterKey = `${tab}|${role}|${query.trim().toLowerCase()}`;
+  const lastFilterKey = useRef(filterKey);
+  useGSAP(
+    () => {
+      if (lastFilterKey.current === filterKey) {
+        return;
+      }
+      lastFilterKey.current = filterKey;
+      if (!results.current || motion.reduced()) {
+        return;
+      }
+      gsap.fromTo(
+        results.current,
+        { opacity: 0.25, y: 6 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: DUR.enter,
+          ease: EASE.out,
+          overwrite: 'auto',
+          clearProps: 'transform,opacity',
+        }
+      );
+    },
+    { dependencies: [filterKey], scope: results }
+  );
+
   // ── Actions ─────────────────────────────────────────────────────────────────
+
+  /** Toasts a failed action; a user deleted elsewhere also refreshes the list. */
+  const reportError = (err: unknown, failure: string) => {
+    if (isCancelledError(err)) {
+      return;
+    }
+    const code = getApiErrorCode(err);
+    if (code && GONE_CODES.has(code)) {
+      toast.error('This user no longer exists. The list has been refreshed.');
+      void refetch();
+      return;
+    }
+    toast.error(getApiErrorMessage(err, failure));
+  };
 
   /** Runs a row action with the row marked busy. Returns true on success. */
   const act = async (
     u: User,
-    fn: () => Promise<{ ok: boolean; message?: string }>,
+    run: () => Promise<unknown>,
     success: string,
     failure: string
-  ) => {
+  ): Promise<boolean> => {
     setBusyId(u.id);
-    const { ok, message } = await fn();
-    setBusyId(null);
-    if (ok) {
+    try {
+      await run();
       toast.success(success);
-    } else {
-      toast.error(message ?? failure);
+      return true;
+    } catch (err) {
+      reportError(err, failure);
+      return false;
+    } finally {
+      setBusyId(null);
     }
-    return ok;
   };
 
   const setStatus = (u: User, status: UserStatus, success: string, failure: string) =>
-    act(
-      u,
-      async () => {
-        const r = await dispatch(updateStatus({ userId: u.id, status }));
-        return { ok: updateStatus.fulfilled.match(r), message: r.payload as string | undefined };
-      },
-      success,
-      failure
-    );
+    act(u, () => updateStatus({ userId: u.id, status }).unwrap(), success, failure);
 
   const approve = (u: User) =>
     setStatus(u, 'APPROVED', `${u.name} approved. ${RELOGIN}`, 'Could not approve this user.');
+
+  /** Approve from the pending panel: the row flies into the table once it is approved. */
+  const approveFromPanel = async (u: User, from: HTMLElement | null) => {
+    flight.prepare(u, from);
+    const ok = await approve(u);
+    if (!ok) {
+      flight.cancel(u.id);
+    }
+  };
 
   const unban = (u: User) =>
     setStatus(u, 'APPROVED', `${u.name} unbanned. ${RELOGIN}`, 'Could not unban this user.');
@@ -180,10 +241,7 @@ export const Users: React.FC = () => {
       run: () =>
         act(
           u,
-          async () => {
-            const r = await dispatch(updateRole({ userId: u.id, role: next }));
-            return { ok: updateRole.fulfilled.match(r), message: r.payload as string | undefined };
-          },
+          () => updateRole({ userId: u.id, role: next }).unwrap(),
           promote
             ? `${u.name} is now a super admin. ${RELOGIN}`
             : `${u.name} is no longer a super admin. ${RELOGIN}`,
@@ -192,19 +250,12 @@ export const Users: React.FC = () => {
     });
   };
 
+  // Optimistic in the cache (the menu label flips at once), rolled back on error.
   const toggleRetention = (u: User) => {
     const grant = !u.can_manage_retention;
     return act(
       u,
-      async () => {
-        const r = await dispatch(
-          updateUserRetentionPermission({ userId: u.id, canManageRetention: grant })
-        );
-        return {
-          ok: updateUserRetentionPermission.fulfilled.match(r),
-          message: r.payload as string | undefined,
-        };
-      },
+      () => updateRetention({ userId: u.id, canManageRetention: grant }).unwrap(),
       grant
         ? `${u.name} can now set retention on their apps`
         : `${u.name} can no longer set retention on their apps`,
@@ -215,13 +266,7 @@ export const Users: React.FC = () => {
   const issueLicense = (u: User) =>
     act(
       u,
-      async () => {
-        const r = await dispatch(approveEnterpriseKey(u.id));
-        return {
-          ok: approveEnterpriseKey.fulfilled.match(r),
-          message: r.payload as string | undefined,
-        };
-      },
+      () => approveKey(u.id).unwrap(),
       `Enterprise license issued for ${u.name}`,
       'Could not issue the enterprise license.'
     );
@@ -236,13 +281,7 @@ export const Users: React.FC = () => {
       run: () =>
         act(
           u,
-          async () => {
-            const r = await dispatch(revokeEnterpriseKey(u.id));
-            return {
-              ok: revokeEnterpriseKey.fulfilled.match(r),
-              message: r.payload as string | undefined,
-            };
-          },
+          () => revokeKey(u.id).unwrap(),
           `Enterprise license revoked for ${u.name}`,
           'Could not revoke the enterprise license.'
         ),
@@ -268,20 +307,10 @@ export const Users: React.FC = () => {
     setWorking(true);
     const ok = await act(
       u,
-      async () => {
-        if (kind === 'app') {
-          const r = await dispatch(updateAppLimit({ userId: u.id, appLimit: value }));
-          return {
-            ok: updateAppLimit.fulfilled.match(r),
-            message: r.payload as string | undefined,
-          };
-        }
-        const r = await dispatch(updateCronJobLimit({ userId: u.id, cronJobLimit: value }));
-        return {
-          ok: updateCronJobLimit.fulfilled.match(r),
-          message: r.payload as string | undefined,
-        };
-      },
+      () =>
+        kind === 'app'
+          ? updateAppLimit({ userId: u.id, appLimit: value }).unwrap()
+          : updateCronJobLimit({ userId: u.id, cronJobLimit: value }).unwrap(),
       kind === 'app' ? 'App limit updated' : 'Cron job limit updated',
       kind === 'app' ? 'Could not update the app limit.' : 'Could not update the cron job limit.'
     );
@@ -299,10 +328,7 @@ export const Users: React.FC = () => {
     setWorking(true);
     const ok = await act(
       u,
-      async () => {
-        const r = await dispatch(sendWarning({ userId: u.id, message }));
-        return { ok: sendWarning.fulfilled.match(r), message: r.payload as string | undefined };
-      },
+      () => sendWarning({ userId: u.id, message }).unwrap(),
       `Warning sent to ${u.name}`,
       'Could not send the warning.'
     );
@@ -319,15 +345,18 @@ export const Users: React.FC = () => {
     const u = deleteTarget;
     setWorking(true);
     setBusyId(u.id);
-    const r = await dispatch(removeUser(u.id));
-    setBusyId(null);
-    setWorking(false);
-    if (removeUser.fulfilled.match(r)) {
-      const n = r.payload.deletedAppsCount;
+    // Marks the row so it collapses out when the cache drops it.
+    setRemovingIds((ids) => [...ids, u.id]);
+    try {
+      const { deletedAppsCount: n } = await removeUser(u.id).unwrap();
       toast.success(`${u.name} deleted, with ${n} ${n === 1 ? 'app' : 'apps'}`);
       closeDelete();
-    } else {
-      toast.error((r.payload as string | undefined) ?? 'Could not delete this user.');
+    } catch (err) {
+      setRemovingIds((ids) => ids.filter((id) => id !== u.id));
+      reportError(err, 'Could not delete this user.');
+    } finally {
+      setBusyId(null);
+      setWorking(false);
     }
   };
 
@@ -351,8 +380,9 @@ export const Users: React.FC = () => {
     onDelete: (u: User) => setDeleteTarget(u),
   };
 
-  const initialLoading = !loaded || (loading && list.length === 0);
   const filtered = query.trim() !== '' || role !== 'all';
+  // Background refetch (after a status change, or Refresh) while rows are on screen.
+  const refreshing = isFetching && !isLoading;
 
   return (
     <>
@@ -363,8 +393,8 @@ export const Users: React.FC = () => {
           <Button
             variant="secondary"
             icon={<RiRefreshLine size={16} />}
-            onClick={() => void load()}
-            loading={loading && loaded && busyId === null && !working}
+            onClick={() => void refetch()}
+            loading={refreshing}
           >
             Refresh
           </Button>
@@ -376,7 +406,7 @@ export const Users: React.FC = () => {
           <UsersPendingPanel
             users={pending}
             busyId={busyId}
-            onApprove={approve}
+            onApprove={(u, from) => void approveFromPanel(u, from)}
             onBan={ban}
             onReviewAll={() => setTab('pending')}
           />
@@ -428,63 +458,98 @@ export const Users: React.FC = () => {
             />
           </div>
 
-          {error && list.length === 0 && !loading ? (
+          {isError && !users ? (
             <div className="p-5">
               <Callout
                 tone="bad"
                 title="Users did not load"
                 action={
-                  <Button size="sm" variant="secondary" onClick={() => void load()}>
-                    Try again
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void refetch()}
+                    loading={isFetching}
+                  >
+                    Retry
                   </Button>
                 }
               >
-                {error}
+                {getApiErrorMessage(error, 'Could not load the users. Try again.')}
               </Callout>
             </div>
-          ) : initialLoading ? (
-            <SkeletonRows rows={6} />
-          ) : visible.length === 0 ? (
-            <EmptyState
-              icon={<RiUserSearchLine size={20} />}
-              title={filtered ? 'No users match' : 'No users here'}
-              description={
-                filtered
-                  ? 'Try another name or email, or clear the role filter.'
-                  : tab === 'pending'
-                    ? 'Nobody is waiting for approval.'
-                    : tab === 'banned'
-                      ? 'No one is banned.'
-                      : 'Users appear here once they sign up.'
-              }
-              action={
-                filtered ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setQuery('');
-                      setRole('all');
-                    }}
-                  >
-                    Clear filters
-                  </Button>
-                ) : undefined
-              }
-            />
+          ) : isLoading || !users ? (
+            <LoadingBlock size="sm" label="Loading users" className="min-h-[20rem]" />
           ) : (
-            <UsersTable
-              users={visible}
-              currentUserId={me?.id}
-              isSelfHosted={isSelfHosted}
-              busyId={busyId}
-              {...handlers}
-            />
+            <div ref={results} aria-busy={refreshing || undefined}>
+              {isError && (
+                <div className="border-b border-line px-5 py-3">
+                  <Callout
+                    tone="bad"
+                    title="Could not refresh the users"
+                    action={
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => void refetch()}
+                        loading={isFetching}
+                      >
+                        Retry
+                      </Button>
+                    }
+                  >
+                    {getApiErrorMessage(error, 'Showing the last loaded list.')}
+                  </Callout>
+                </div>
+              )}
+              {visible.length === 0 ? (
+                <EmptyState
+                  icon={<RiUserSearchLine size={20} />}
+                  title={filtered ? 'No users match' : 'No users here'}
+                  description={
+                    filtered
+                      ? 'Try another name or email, or clear the role filter.'
+                      : tab === 'pending'
+                        ? 'Nobody is waiting for approval.'
+                        : tab === 'banned'
+                          ? 'No one is banned.'
+                          : 'Users appear here once they sign up.'
+                  }
+                  action={
+                    filtered ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setQuery('');
+                          setRole('all');
+                        }}
+                      >
+                        Clear filters
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              ) : (
+                <div ref={tableRoot}>
+                  <UsersTable
+                    users={visible}
+                    currentUserId={me?.id}
+                    isSelfHosted={isSelfHosted}
+                    busyId={busyId}
+                    removingIds={removingIds}
+                    highlightDelays={highlightDelays}
+                    {...handlers}
+                  />
+                </div>
+              )}
+            </div>
           )}
         </Panel>
 
         <DeviceWipePanel />
       </div>
+
+      {flight.flightLayer}
 
       <UsersLimitModal
         open={!!limit}

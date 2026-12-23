@@ -1,5 +1,5 @@
-import React, { useRef } from 'react';
-import type { User } from '@/types';
+import React, { useRef, useState } from 'react';
+import type { User } from '@/store/api';
 import {
   Avatar,
   Badge,
@@ -34,33 +34,161 @@ const formatDate = (iso?: string) => {
     : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
-const Limit: React.FC<{ value: number | null }> = ({ value }) =>
-  value === null ? (
-    <span className="text-ink-muted">Unlimited</span>
-  ) : (
-    <span className="tabular font-semibold">{value}</span>
+/**
+ * A user's app or cron job limit. When an edit changes it, the number counts from the old
+ * value to the new one with a small pop; switching to or from "Unlimited" pops the new
+ * text in. The text is written by the effect so React and the tween never share a node.
+ */
+const Limit: React.FC<{ value: number | null }> = ({ value }) => {
+  const el = useRef<HTMLSpanElement>(null);
+  const prev = useRef<number | null | undefined>(undefined);
+
+  useGSAP(
+    () => {
+      const node = el.current;
+      const from = prev.current;
+      prev.current = value;
+      if (!node) {
+        return;
+      }
+      const text = (n: number | null) => (n === null ? 'Unlimited' : String(Math.round(n)));
+      const setLook = (n: number | null) => {
+        node.textContent = text(n);
+        node.classList.toggle('text-ink-muted', n === null);
+        node.classList.toggle('font-semibold', n !== null);
+      };
+      if (from === undefined || from === value || motion.reduced()) {
+        setLook(value);
+        return;
+      }
+      if (from !== null && value !== null) {
+        const counter = { n: from };
+        setLook(from);
+        gsap.to(counter, {
+          n: value,
+          duration: Math.min(0.9, 0.35 + Math.abs(value - from) * 0.04),
+          ease: 'power2.out',
+          onUpdate: () => {
+            node.textContent = text(counter.n);
+          },
+          onComplete: () => setLook(value),
+        });
+      } else {
+        setLook(value);
+      }
+      gsap.fromTo(
+        node,
+        { scale: 0.7, opacity: 0.4 },
+        { scale: 1, opacity: 1, duration: 0.42, ease: EASE.spring, clearProps: 'transform,opacity' }
+      );
+    },
+    { dependencies: [value], scope: el }
   );
+
+  return <span ref={el} className="tabular inline-block origin-left" />;
+};
 
 interface UsersTableProps extends UserActionHandlers {
   users: User[];
   currentUserId?: number;
   isSelfHosted: boolean;
   busyId: number | null;
+  /** Ids being deleted: when one leaves `users`, its row collapses out instead of vanishing. */
+  removingIds: readonly number[];
+  /** Per-user delay (s) for the next status highlight, e.g. while an approval flight lands. */
+  highlightDelays?: React.MutableRefObject<Map<number, number>>;
+}
+
+interface LeavingRow {
+  user: User;
+  /** Index in the previous list, where the row keeps its place while it collapses. */
+  index: number;
 }
 
 /**
  * Users with status, role, license and limits. When a user's status changes (approve, ban,
- * unban) the row answers with a short accent bar and a pop of the new status badge.
+ * unban) the row answers with a short accent bar and a pop of the new status badge. A
+ * deleted user's row fades, then the rows below glide up into its place (transforms only,
+ * inside the table) before it is removed.
  */
 export const UsersTable: React.FC<UsersTableProps> = ({
   users,
   currentUserId,
   isSelfHosted,
   busyId,
+  removingIds,
+  highlightDelays,
   ...handlers
 }) => {
   const root = useRef<HTMLDivElement>(null);
   const seen = useRef(new Map<number, string>());
+  const collapsing = useRef(new Set<number>());
+  const moved = useRef<HTMLElement[]>([]);
+
+  // Keep deleted rows on screen for their exit (state derived from the previous props).
+  const [prevUsers, setPrevUsers] = useState(users);
+  const [leaving, setLeaving] = useState<LeavingRow[]>([]);
+  if (users !== prevUsers) {
+    const ids = new Set(users.map((u) => u.id));
+    const gone = motion.reduced()
+      ? []
+      : prevUsers
+          .map((user, index) => ({ user, index }))
+          .filter(({ user }) => !ids.has(user.id) && removingIds.includes(user.id));
+    setPrevUsers(users);
+    if (gone.length) {
+      setLeaving((l) => [...l.filter((r) => !gone.some((g) => g.user.id === r.user.id)), ...gone]);
+    }
+  }
+
+  const rows: Array<{ user: User; leaving: boolean }> = users.map((user) => ({
+    user,
+    leaving: false,
+  }));
+  for (const r of [...leaving].sort((a, b) => a.index - b.index)) {
+    if (!rows.some((x) => x.user.id === r.user.id)) {
+      rows.splice(Math.min(r.index, rows.length), 0, { user: r.user, leaving: true });
+    }
+  }
+
+  const { contextSafe } = useGSAP(
+    () => {
+      const table = root.current;
+      if (!table) {
+        return;
+      }
+      // Rows lifted by a finished collapse are now in their real place.
+      const settled = moved.current.filter((el) => !el.hasAttribute('data-leaving'));
+      if (settled.length && !collapsing.current.size) {
+        gsap.set(settled, { clearProps: 'transform' });
+        moved.current = [];
+      }
+      for (const { user } of leaving) {
+        if (collapsing.current.has(user.id)) {
+          continue;
+        }
+        const row = table.querySelector<HTMLElement>(`[data-leaving="${user.id}"]`);
+        if (!row) {
+          continue;
+        }
+        collapsing.current.add(user.id);
+        const below: HTMLElement[] = [];
+        for (let el = row.nextElementSibling; el; el = el.nextElementSibling) {
+          below.push(el as HTMLElement);
+        }
+        moved.current.push(...below);
+        const finish = contextSafe(() => {
+          collapsing.current.delete(user.id);
+          setLeaving((l) => l.filter((r) => r.user.id !== user.id));
+        });
+        gsap
+          .timeline({ onComplete: finish })
+          .to(row, { opacity: 0, duration: DUR.exit + 0.06, ease: EASE.in })
+          .to(below, { y: -row.offsetHeight, duration: DUR.enter + 0.06, ease: EASE.inOut });
+      }
+    },
+    { dependencies: [leaving], scope: root }
+  );
 
   useGSAP(
     () => {
@@ -76,12 +204,14 @@ export const UsersTable: React.FC<UsersTableProps> = ({
         return;
       }
       for (const id of changed) {
+        const delay = highlightDelays?.current.get(id) ?? 0;
+        highlightDelays?.current.delete(id);
         const row = root.current.querySelector(`[data-user-row="${id}"]`);
         const bar = row?.querySelector('[data-flash]');
         const badge = row?.querySelector('[data-status]');
         if (bar) {
           gsap
-            .timeline()
+            .timeline({ delay })
             .fromTo(
               bar,
               { opacity: 0, scaleY: 0.3 },
@@ -90,7 +220,11 @@ export const UsersTable: React.FC<UsersTableProps> = ({
             .to(bar, { opacity: 0, duration: 0.5, ease: EASE.in }, '+=0.9');
         }
         if (badge) {
-          gsap.fromTo(badge, { scale: 0.82 }, { scale: 1, duration: 0.32, ease: EASE.spring });
+          gsap.fromTo(
+            badge,
+            { scale: 0.82 },
+            { scale: 1, duration: 0.32, ease: EASE.spring, delay }
+          );
         }
       }
     },
@@ -115,10 +249,16 @@ export const UsersTable: React.FC<UsersTableProps> = ({
           </tr>
         </THead>
         <TBody>
-          {users.map((u) => {
+          {rows.map(({ user: u, leaving: isLeaving }) => {
             const isSelf = u.id === currentUserId;
             return (
-              <TR key={u.id} data-user-row={u.id}>
+              <TR
+                key={u.id}
+                data-user-row={u.id}
+                data-leaving={isLeaving ? u.id : undefined}
+                aria-hidden={isLeaving || undefined}
+                className={isLeaving ? 'pointer-events-none' : undefined}
+              >
                 <TD className="relative pl-5">
                   <span
                     data-flash
@@ -180,7 +320,7 @@ export const UsersTable: React.FC<UsersTableProps> = ({
                     user={u}
                     isSelf={isSelf}
                     isSelfHosted={isSelfHosted}
-                    disabled={busyId === u.id}
+                    disabled={busyId === u.id || isLeaving}
                     {...handlers}
                   />
                 </TD>

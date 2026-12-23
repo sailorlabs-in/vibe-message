@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RiHistoryLine, RiRefreshLine } from '@remixicon/react';
-import toast from 'react-hot-toast';
 import {
   Badge,
   Button,
@@ -20,9 +19,12 @@ import {
 } from '@/components/ui';
 import { gsap, useGSAP, DUR, motion } from '@/lib/gsap';
 import { cn } from '@/utils/cn';
-import type { CronJob, CronJobLog } from '@/features/cron-jobs/types';
-import { cronJobService } from '@/features/cron-jobs/utils/cronJobService';
-import { readApiError } from '@/features/cron-jobs/utils/cronErrors';
+import {
+  getApiErrorMessage,
+  useGetCronJobLogsQuery,
+  type CronJob,
+  type CronJobLog,
+} from '@/store/api';
 import { RunResultBadge, formatDateTime } from './CronJobBits';
 
 const LOG_LIMIT = 50;
@@ -42,40 +44,28 @@ function prettyBody(body: string): string {
 }
 
 export const CronJobLogsModal: React.FC<CronJobLogsModalProps> = ({ open, onClose, job }) => {
-  const [logs, setLogs] = useState<CronJobLog[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [chosenId, setChosenId] = useState<number | null>(null);
   const detail = useRef<HTMLDivElement>(null);
 
-  const fetchLogs = useCallback(async () => {
-    if (!job) {
-      return;
-    }
-    setLoading(true);
-    try {
-      const data = await cronJobService.getCronJobLogs(job.id, LOG_LIMIT);
-      const list = Array.isArray(data) ? data : [];
-      setLogs(list);
-      setSelectedId((current) =>
-        current !== null && list.some((l) => l.id === current) ? current : (list[0]?.id ?? null)
-      );
-    } catch (err) {
-      const { message, canceled } = readApiError(err, 'Could not load the run history.');
-      if (!canceled) {
-        toast.error(message);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [job]);
+  // Fetched fresh on every open (cached runs show meanwhile); a "Run now" refetches it
+  // while it is open. Skipped while closed.
+  const { data, currentData, isFetching, isError, error, refetch } = useGetCronJobLogsQuery(
+    { id: job?.id ?? 0, limit: LOG_LIMIT },
+    { skip: !open || !job, refetchOnMountOrArgChange: true }
+  );
+  // While closing, keep the last runs on screen so the exit animation has its content.
+  const logs: CronJobLog[] = (open ? currentData : data) ?? [];
+  const loading = isFetching;
 
   useEffect(() => {
-    if (open && job) {
-      setLogs([]);
-      setSelectedId(null);
-      fetchLogs();
+    if (open) {
+      setChosenId(null);
     }
-  }, [open, job, fetchLogs]);
+  }, [open, job]);
+
+  // The chosen run, or the newest one when nothing (or a run no longer listed) is chosen.
+  const selectedId =
+    chosenId !== null && logs.some((l) => l.id === chosenId) ? chosenId : (logs[0]?.id ?? null);
 
   // Switching runs swaps the detail pane: a short fade so the change is visible.
   useGSAP(
@@ -119,13 +109,31 @@ export const CronJobLogsModal: React.FC<CronJobLogsModalProps> = ({ open, onClos
         <p className="text-xs text-ink-muted">
           Last {LOG_LIMIT} runs, newest first. Response bodies are cut at 2 KB.
         </p>
-        <IconButton label="Refresh runs" size="sm" onClick={fetchLogs} disabled={loading}>
+        <IconButton
+          label="Refresh runs"
+          size="sm"
+          onClick={() => refetch()}
+          disabled={loading || !open || !job}
+        >
           <RiRefreshLine size={16} className={cn(loading && 'animate-spin')} />
         </IconButton>
       </div>
 
       {loading && logs.length === 0 ? (
-        <LoadingBlock label="Loading runs" className="min-h-[16rem]" />
+        <LoadingBlock size="sm" label="Loading runs" className="min-h-[16rem]" />
+      ) : isError && logs.length === 0 ? (
+        <div className="px-5 py-5">
+          <Callout
+            tone="bad"
+            action={
+              <Button size="sm" variant="secondary" onClick={() => refetch()}>
+                Retry
+              </Button>
+            }
+          >
+            {getApiErrorMessage(error, 'Could not load the run history.')}
+          </Callout>
+        </div>
       ) : logs.length === 0 ? (
         <EmptyState
           icon={<RiHistoryLine size={20} />}
@@ -153,11 +161,11 @@ export const CronJobLogsModal: React.FC<CronJobLogsModalProps> = ({ open, onClos
                       interactive
                       tabIndex={0}
                       aria-selected={active}
-                      onClick={() => setSelectedId(log.id)}
+                      onClick={() => setChosenId(log.id)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          setSelectedId(log.id);
+                          setChosenId(log.id);
                         }
                       }}
                       className={cn(

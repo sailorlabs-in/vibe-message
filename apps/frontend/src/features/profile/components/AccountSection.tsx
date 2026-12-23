@@ -2,8 +2,13 @@ import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { useSystem } from '@/context/SystemContext';
-import { useAppDispatch } from '@/store/store';
-import { updateUserProfile } from '@/store/slices/authSlice';
+import {
+  getApiErrorCode,
+  getApiErrorMessage,
+  isCancelledError,
+  useGetMeQuery,
+  useUpdateProfileMutation,
+} from '@/store/api';
 import {
   Badge,
   Button,
@@ -13,54 +18,81 @@ import {
   Panel,
   PanelBody,
   PanelHeader,
+  Spinner,
   StatusBadge,
 } from '@/components/ui';
+import { PROFILE_ERROR_CODES } from '@/features/profile/utils/errorCodes';
+import { SaveButton } from './SaveButton';
 import { SectionFooter } from './SectionFooter';
+import { WarningsPanel } from './WarningsPanel';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const AccountSection: React.FC = () => {
   const { user } = useAuth();
   const { isSelfHosted } = useSystem();
-  const dispatch = useAppDispatch();
+  // Background refresh of the signed-in user (limits, license) when the screen opens.
+  // `getMe` writes the result into `useAuth().user`, so nothing else reads `data` here.
+  const { isFetching: refreshing } = useGetMeQuery();
+  const [updateProfile, { isLoading: saving }] = useUpdateProfileMutation();
+
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
-  const [saving, setSaving] = useState(false);
+  const [takenEmail, setTakenEmail] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
 
+  // Follow the stored values when they really change (a save, a refresh with new data),
+  // not on every new user object, so a background refresh never wipes what is typed.
+  const storedName = user?.name;
+  const storedEmail = user?.email;
   useEffect(() => {
-    if (user) {
-      setName(user.name);
-      setEmail(user.email);
+    if (storedName !== undefined) {
+      setName(storedName);
     }
-  }, [user]);
+  }, [storedName]);
+  useEffect(() => {
+    if (storedEmail !== undefined) {
+      setEmail(storedEmail);
+    }
+  }, [storedEmail]);
 
   const trimmedName = name.trim();
   const trimmedEmail = email.trim();
   const dirty = !!user && (trimmedName !== user.name || trimmedEmail !== user.email);
   const nameError = dirty && !trimmedName ? 'Enter your name.' : undefined;
-  const emailError =
-    dirty && !EMAIL_RE.test(trimmedEmail)
+  const emailError = !dirty
+    ? undefined
+    : !EMAIL_RE.test(trimmedEmail)
       ? 'Enter an email address like you@example.com.'
-      : undefined;
+      : takenEmail && takenEmail.toLowerCase() === trimmedEmail.toLowerCase()
+        ? 'Another account already uses this email.'
+        : undefined;
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!dirty || nameError || emailError) {
       return;
     }
-    setSaving(true);
-    const result = await dispatch(updateUserProfile({ name: trimmedName, email: trimmedEmail }));
-    setSaving(false);
-    if (updateUserProfile.fulfilled.match(result)) {
+    try {
+      await updateProfile({ name: trimmedName, email: trimmedEmail }).unwrap();
+      setTakenEmail(null);
+      setSavedAt(Date.now());
       toast.success('Profile updated');
-    } else {
-      toast.error(result.payload ?? 'Could not update your profile. Try again.');
+    } catch (err) {
+      if (isCancelledError(err)) {
+        return;
+      }
+      if (getApiErrorCode(err) === PROFILE_ERROR_CODES.EMAIL_IN_USE) {
+        setTakenEmail(trimmedEmail);
+      }
+      toast.error(getApiErrorMessage(err, 'Could not update your profile. Try again.'));
     }
   };
 
   const onReset = () => {
     setName(user?.name ?? '');
     setEmail(user?.email ?? '');
+    setTakenEmail(null);
   };
 
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
@@ -104,17 +136,32 @@ export const AccountSection: React.FC = () => {
                 Discard
               </Button>
             )}
-            <Button type="submit" loading={saving} disabled={!dirty || !!nameError || !!emailError}>
+            <SaveButton
+              type="submit"
+              loading={saving}
+              savedAt={savedAt}
+              disabled={!dirty || !!nameError || !!emailError}
+            >
               Save changes
-            </Button>
+            </SaveButton>
           </SectionFooter>
         </form>
       </Panel>
+
+      <WarningsPanel />
 
       <Panel>
         <PanelHeader
           title="Access"
           description="Set by a super admin. After a change, sign out and back in to pick it up."
+          actions={
+            refreshing ? (
+              <span className="flex items-center gap-1.5 text-xs text-ink-muted" role="status">
+                <Spinner size={12} />
+                Refreshing
+              </span>
+            ) : undefined
+          }
         />
         <PanelBody className="py-2">
           <DescriptionList

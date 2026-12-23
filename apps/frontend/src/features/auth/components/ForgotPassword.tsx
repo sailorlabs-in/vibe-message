@@ -1,28 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { RiArrowLeftLine } from '@remixicon/react';
 import { Button, ButtonLink, Callout, Field, Input } from '@/components/ui';
 import { useSystem } from '@/context/SystemContext';
-import { useAppDispatch, useAppSelector } from '@/store/store';
-import { clearError, forgotPassword } from '@/store/slices/authSlice';
+import { getApiErrorMessage, isCancelledError, useForgotPasswordMutation } from '@/store/api';
 import { AuthHeader, AuthLink } from './AuthHeader';
-import { useShake, useSwapFade } from '@/features/auth/hooks/useAuthMotion';
+import { SuccessMark } from './SuccessMark';
+import { useAuthEntrance, useShake } from '@/features/auth/hooks/useAuthMotion';
 import { validateEmail } from '@/features/auth/utils/authForm';
 
 export const ForgotPassword: React.FC = () => {
-  const dispatch = useAppDispatch();
-  const { loading, error } = useAppSelector((state) => state.auth);
   const { hideForgotPassword } = useSystem();
+  const [requestResetLink, { isLoading, error, reset: resetRequest }] = useForgotPasswordMutation();
 
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState<string>();
-  const [attempted, setAttempted] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const { ref: submitRef, shake } = useShake();
-  const swapRef = useSwapFade(submitted ? 'sent' : 'form');
-
-  useEffect(() => {
-    dispatch(clearError());
-  }, [dispatch]);
+  const screenRef = useAuthEntrance(hideForgotPassword ? 'disabled' : submitted ? 'sent' : 'form');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,26 +26,26 @@ export const ForgotPassword: React.FC = () => {
       shake();
       return;
     }
-    setAttempted(true);
-    const result = await dispatch(forgotPassword({ email: email.trim() }));
-    if (forgotPassword.fulfilled.match(result)) {
+    try {
+      await requestResetLink({ email: email.trim() }).unwrap();
       setSubmitted(true);
-    } else {
-      shake();
+    } catch (err) {
+      if (!isCancelledError(err)) {
+        shake();
+      }
     }
   };
 
   const startOver = () => {
     setSubmitted(false);
-    setAttempted(false);
     setEmail('');
     setEmailError(undefined);
-    dispatch(clearError());
+    resetRequest();
   };
 
   if (hideForgotPassword) {
     return (
-      <>
+      <div ref={screenRef}>
         <AuthHeader title="Password reset is off">
           This install does not send reset emails. Ask your administrator to set a new password for
           you.
@@ -59,14 +53,15 @@ export const ForgotPassword: React.FC = () => {
         <ButtonLink to="/login" variant="secondary" icon={<RiArrowLeftLine size={16} />}>
           Back to sign in
         </ButtonLink>
-      </>
+      </div>
     );
   }
 
   return (
-    <div ref={swapRef}>
+    <div ref={screenRef}>
       {submitted ? (
         <>
+          <SuccessMark />
           <AuthHeader title="Check your inbox">
             If <strong className="font-semibold text-ink">{email.trim()}</strong> has an account, a
             reset link is on its way. It works once and expires in 15 minutes.
@@ -90,9 +85,9 @@ export const ForgotPassword: React.FC = () => {
           </AuthHeader>
 
           <form onSubmit={handleSubmit} noValidate className="space-y-5">
-            {attempted && error && (
+            {error && !isCancelledError(error) && (
               <Callout tone="bad" title="Could not send the reset link">
-                {error}
+                {getApiErrorMessage(error, 'Could not send the reset link. Try again.')}
               </Callout>
             )}
 
@@ -119,7 +114,7 @@ export const ForgotPassword: React.FC = () => {
             </Field>
 
             <div ref={submitRef} className="pt-1">
-              <Button type="submit" size="lg" loading={loading} className="w-full">
+              <Button type="submit" size="lg" loading={isLoading} className="w-full">
                 Send reset link
               </Button>
             </div>
