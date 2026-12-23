@@ -6,7 +6,8 @@ import { useAppDispatch, useAppSelector } from '@/store/store';
 import { fetchApps } from '@/store/slices/appsSlice';
 import { api } from '@/utils/api';
 import { API_BASE_URL } from '@/constants/config';
-import { RiNotificationLine, RiCloseLine } from '@remixicon/react';
+import { RiCloseLine } from '@remixicon/react';
+import { NotificationCard } from '@/components/ui/NotificationCard';
 
 const NOTIFICATION_STORAGE_KEY = 'admin-notification-registered';
 
@@ -140,41 +141,30 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
           toast.custom(
             (t) => (
               <div
-                className={`${
-                  t.visible ? 'animate-enter' : 'animate-leave'
-                } max-w-sm w-full bg-theme-bg-primary shadow-xl dark:shadow-[0_8px_32px_0_rgba(0,0,0,0.3)] rounded-xl pointer-events-auto flex border border-theme-border overflow-hidden transition-all duration-300 transform`}
+                className={`pointer-events-auto w-[22rem] max-w-[calc(100vw-2rem)] ${t.visible ? 'opacity-100' : 'opacity-0'} transition-opacity duration-200`}
               >
-                <div className="flex-1 w-0 p-4">
-                  <div className="flex items-start">
-                    <div className="flex-shrink-0 pt-0.5">
-                      <div className="h-10 w-10 rounded-full bg-theme-primary-500/10 flex items-center justify-center border border-theme-primary-500/20">
-                        <RiNotificationLine size={24} className="text-theme-primary-500" />
-                      </div>
-                    </div>
-                    <div className="ml-3 flex-1">
-                      <p className="text-sm font-semibold text-theme-text-primary mb-1">
-                        {payload.title || 'New Notification'}
-                      </p>
-                      {payload.body && (
-                        <p className="text-sm text-theme-text-secondary leading-relaxed line-clamp-2">
-                          {payload.body}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex border-l border-theme-border bg-theme-bg-secondary/50">
-                  <button
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      toast.remove(t.id);
-                    }}
-                    className="w-full h-full border border-transparent rounded-none rounded-r-xl p-4 flex items-center justify-center text-sm font-medium text-theme-text-muted hover:text-theme-text-primary hover:bg-theme-bg-muted focus:outline-none transition-colors"
-                  >
-                    <RiCloseLine size={20} />
-                  </button>
-                </div>
+                <NotificationCard
+                  title={payload.title || 'New notification'}
+                  body={payload.body}
+                  icon={payload.icon}
+                  appName="Vibe Message"
+                  time="now"
+                  unread
+                  trailing={
+                    <button
+                      type="button"
+                      aria-label="Dismiss"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        toast.remove(t.id);
+                      }}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-control text-ink-muted hover:bg-raised hover:text-ink"
+                    >
+                      <RiCloseLine size={18} />
+                    </button>
+                  }
+                />
               </div>
             ),
             {

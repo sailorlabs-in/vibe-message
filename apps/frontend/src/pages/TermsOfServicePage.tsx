@@ -1,4 +1,4 @@
-import { ExternalRedirect } from '@/components/common/ExternalRedirect';
+import { ExternalRedirect } from '@/components/layout/RouteHelpers';
 import { ORIGINAL_TERMS_URL } from '@/constants/config';
 import { useSystem } from '@/context/SystemContext';
 import { TermsOfService } from '@/features/legal/components/TermsOfService';
