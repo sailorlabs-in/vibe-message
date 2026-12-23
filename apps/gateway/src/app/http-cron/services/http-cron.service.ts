@@ -45,14 +45,76 @@ export class HttpCronService {
     if (!schedule || typeof schedule !== 'string') {
       throw CustomExceptionFactory.create(ErrorCodes.CRON_JOB_INVALID_SCHEDULE);
     }
-    const parts = schedule.trim().split(/\s+/);
+    const trimmed = schedule.trim();
+    const parts = trimmed.split(/\s+/);
     if (parts.length < 5 || parts.length > 6) {
       throw CustomExceptionFactory.create(
         ErrorCodes.CRON_JOB_INVALID_SCHEDULE,
         'Schedule must be a valid standard cron expression (e.g. "*/5 * * * *")'
       );
     }
-    return schedule.trim();
+    // Validate each cron field contains only allowed cron tokens/ranges.
+    const fieldPattern =
+      /^(\*|[0-9a-zA-Z]+)(-[0-9a-zA-Z]+)?(\/\d+)?(,(\*|[0-9a-zA-Z]+)(-[0-9a-zA-Z]+)?(\/\d+)?)*$/;
+    if (parts.some((part) => !fieldPattern.test(part))) {
+      throw CustomExceptionFactory.create(
+        ErrorCodes.CRON_JOB_INVALID_SCHEDULE,
+        'Schedule contains an invalid cron field'
+      );
+    }
+    // Also reject obviously out-of-range numeric fields (minute/hour/dom/month/dow).
+    const ranges =
+      parts.length === 6
+        ? [
+            [0, 59],
+            [0, 59],
+            [0, 23],
+            [1, 31],
+            [1, 12],
+            [0, 7],
+          ]
+        : [
+            [0, 59],
+            [0, 23],
+            [1, 31],
+            [1, 12],
+            [0, 7],
+          ];
+    for (let i = 0; i < parts.length; i++) {
+      const nums = parts[i].match(/\d+/g) ?? [];
+      const [min, max] = ranges[i];
+      for (const n of nums) {
+        const val = Number(n);
+        // Step values (/step) may be >= 1; skip upper-bound check only if preceded by '/'
+        if (parts[i].includes(`/${n}`)) {
+          if (val < 1 || val > max + 1) {
+            throw CustomExceptionFactory.create(
+              ErrorCodes.CRON_JOB_INVALID_SCHEDULE,
+              'Schedule step value is out of range'
+            );
+          }
+          continue;
+        }
+        if (val < min || val > max) {
+          throw CustomExceptionFactory.create(
+            ErrorCodes.CRON_JOB_INVALID_SCHEDULE,
+            'Schedule field value is out of range'
+          );
+        }
+      }
+      if (
+        /^[a-zA-Z]+$/.test(parts[i]) &&
+        !/^(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC|SUN|MON|TUE|WED|THU|FRI|SAT)$/i.test(
+          parts[i]
+        )
+      ) {
+        throw CustomExceptionFactory.create(
+          ErrorCodes.CRON_JOB_INVALID_SCHEDULE,
+          `Invalid cron token "${parts[i]}"`
+        );
+      }
+    }
+    return trimmed;
   }
 
   private async findOwnedOrFail(id: number, userId: number): Promise<CronJob> {

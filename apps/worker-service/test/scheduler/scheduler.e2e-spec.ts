@@ -67,6 +67,14 @@ describe('Scheduler processor and PushDispatchService (e2e)', () => {
         is_silent: false,
       })
     );
+    const futureScheduled = await notifRepo.save(
+      notifRepo.create({
+        app_id: appDefault.id,
+        payload_json: JSON.stringify({ title: 'Future scheduled' }),
+        is_silent: false,
+        scheduled_at: new Date(Date.now() + 30 * 86400_000),
+      })
+    );
 
     await w.dataSource.query(
       `UPDATE notifications SET created_at = NOW() - INTERVAL '20 days' WHERE id = $1`,
@@ -76,6 +84,10 @@ describe('Scheduler processor and PushDispatchService (e2e)', () => {
       `UPDATE notifications SET created_at = NOW() - INTERVAL '5 days' WHERE id = $1`,
       [oldCustom.id]
     );
+    await w.dataSource.query(
+      `UPDATE notifications SET created_at = NOW() - INTERVAL '20 days' WHERE id = $1`,
+      [futureScheduled.id]
+    );
 
     try {
       const outcome = await w.run(QueueNames.SCHEDULER_CRON, CronJobs.CLEANUP, { manual: true });
@@ -84,6 +96,7 @@ describe('Scheduler processor and PushDispatchService (e2e)', () => {
       expect(await notifRepo.findOne({ where: { id: oldDefault.id } })).toBeNull();
       expect(await notifRepo.findOne({ where: { id: oldCustom.id } })).toBeNull();
       expect(await notifRepo.findOne({ where: { id: freshDefault.id } })).not.toBeNull();
+      expect(await notifRepo.findOne({ where: { id: futureScheduled.id } })).not.toBeNull();
     } finally {
       if (prevRetention !== undefined && prevRetention !== 14) {
         await settingsRepo.update(1, { default_retention_days: prevRetention });

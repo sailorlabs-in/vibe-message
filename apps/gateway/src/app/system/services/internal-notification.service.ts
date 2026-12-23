@@ -169,7 +169,7 @@ export class InternalNotificationService {
     data?: any
   ): Promise<void> {
     const vibe = initServerClient({
-      baseUrl: this.configService.get<string>('app.notificationUrl') || 'http://localhost:3000',
+      baseUrl: this.configService.get<string>('app.notificationUrl') || 'http://localhost:3201/api',
       appId: internalApp.public_app_id,
       secretKey: internalApp.secret_key,
     });

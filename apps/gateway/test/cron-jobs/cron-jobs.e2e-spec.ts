@@ -118,6 +118,18 @@ describe('HTTP Cron Jobs APIs (E2E)', () => {
       .send({ title: 'Bad', url: 'https://example.com', schedule: 'not cron' });
     expect(badSchedule.status).toBe(400);
 
+    const garbageSchedule = await request(t.server)
+      .post('/api/cron-jobs')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'Garbage', url: 'https://example.com', schedule: 'foo bar baz qux quux' });
+    expect(garbageSchedule.status).toBe(400);
+
+    const outOfRange = await request(t.server)
+      .post('/api/cron-jobs')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'Range', url: 'https://example.com', schedule: '99 * * * *' });
+    expect(outOfRange.status).toBe(400);
+
     const emptyTitle = await request(t.server)
       .post('/api/cron-jobs')
       .set('Authorization', `Bearer ${token}`)

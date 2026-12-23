@@ -61,6 +61,31 @@ export class PushService {
     targetUserIds?: string[],
     scheduledAt?: Date | string
   ): Promise<SendPushResult> {
+    if (!notification || typeof notification !== 'object') {
+      throw CustomExceptionFactory.create(
+        ErrorCodes.VALIDATION_ERROR,
+        'notification payload is required'
+      );
+    }
+    if (!notification.silent && (!notification.title || typeof notification.title !== 'string')) {
+      throw CustomExceptionFactory.create(
+        ErrorCodes.VALIDATION_ERROR,
+        'notification.title is required for non-silent notifications'
+      );
+    }
+
+    let parsedScheduledAt: Date | null = null;
+    if (scheduledAt !== undefined && scheduledAt !== null && scheduledAt !== '') {
+      const date = new Date(scheduledAt);
+      if (Number.isNaN(date.getTime())) {
+        throw CustomExceptionFactory.create(
+          ErrorCodes.VALIDATION_ERROR,
+          'scheduledAt must be a valid ISO date string'
+        );
+      }
+      parsedScheduledAt = date;
+    }
+
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
@@ -70,7 +95,7 @@ export class PushService {
         app_id: appId,
         payload_json: encryptNotificationPayload(notification),
         is_silent: notification.silent || false,
-        scheduled_at: scheduledAt ? new Date(scheduledAt) : null,
+        scheduled_at: parsedScheduledAt,
         target_user_ids: targetUserIds ? JSON.stringify(targetUserIds) : null,
       });
 
@@ -83,8 +108,8 @@ export class PushService {
         targetUserIds,
       };
 
-      if (scheduledAt) {
-        const delayMs = Math.max(0, new Date(scheduledAt).getTime() - Date.now());
+      if (parsedScheduledAt) {
+        const delayMs = Math.max(0, parsedScheduledAt.getTime() - Date.now());
         // Due within 24h: also queue a delayed job for second-precision delivery
         if (delayMs > 0 && delayMs <= SCHEDULE_QUEUE_WINDOW_MS) {
           await this.pushQueue.add(PushJobs.DELIVER, jobData, {
@@ -111,7 +136,15 @@ export class PushService {
     }
   }
 
-  async getNotificationLogs(notificationId: number): Promise<NotificationLog[]> {
+  async getNotificationLogs(appId: number, notificationId: number): Promise<NotificationLog[]> {
+    const notification = await this.notificationRepository.findOne({
+      where: { id: notificationId, app_id: appId },
+      select: ['id'],
+    });
+    if (!notification) {
+      throw CustomExceptionFactory.create(ErrorCodes.NOTIFICATION_NOT_FOUND);
+    }
+
     return this.notificationLogRepository.find({
       where: { notification_id: notificationId },
       relations: ['device_token'],

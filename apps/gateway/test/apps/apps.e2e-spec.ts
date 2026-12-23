@@ -446,4 +446,123 @@ describe('App Management APIs (E2E)', () => {
       .delete(`/api/apps/${appId}`)
       .set('Authorization', `Bearer ${owner.token}`);
   });
+
+  it('enforces member role validation, secret masking, cross-app log isolation, push validation, internal-app identity and drip DELETE', async () => {
+    const makeApproved = async (prefix: string) => {
+      const email = `${prefix}_${Date.now()}_${Math.floor(Math.random() * 10000)}@example.com`;
+      const reg = await request(t.server)
+        .post('/api/auth/signup')
+        .send({ name: prefix, email, password: 'Password@123' });
+      const id = reg.body.data.user.id;
+      await request(t.server)
+        .patch(`/api/admin/users/${id}/status`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ status: 'APPROVED' });
+      const login = await request(t.server)
+        .post('/api/auth/login')
+        .send({ email, password: 'Password@123' });
+      return { id, email, token: login.body.data.token };
+    };
+
+    const owner = await makeApproved('secowner');
+    const viewer = await makeApproved('secviewer');
+
+    const appA = (
+      await request(t.server)
+        .post('/api/apps')
+        .set('Authorization', `Bearer ${owner.token}`)
+        .send({ name: 'App A' })
+    ).body.data;
+    const appB = (
+      await request(t.server)
+        .post('/api/apps')
+        .set('Authorization', `Bearer ${owner.token}`)
+        .send({ name: 'App B' })
+    ).body.data;
+
+    // (e) invalid member roles rejected
+    const badRole = await request(t.server)
+      .post(`/api/apps/${appA.public_app_id}/members`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ email: viewer.email, role: 'owner' });
+    expect(badRole.status).toBe(400);
+
+    await request(t.server)
+      .post(`/api/apps/${appA.public_app_id}/members`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ email: viewer.email, role: 'viewer' });
+
+    const badPatchRole = await request(t.server)
+      .patch(`/api/apps/${appA.public_app_id}/members/${viewer.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ role: 'owner' });
+    expect(badPatchRole.status).toBe(400);
+
+    // (d) viewer cannot see secret_key in list or detail
+    const viewerList = await request(t.server)
+      .get('/api/apps')
+      .set('Authorization', `Bearer ${viewer.token}`);
+    expect(viewerList.body.data[0].secret_key).toBe('');
+    const viewerDetail = await request(t.server)
+      .get(`/api/apps/${appA.public_app_id}`)
+      .set('Authorization', `Bearer ${viewer.token}`);
+    expect(viewerDetail.body.data.secret_key).toBe('');
+
+    // (f) & (g) push validation and bad scheduledAt return 400 (not 500)
+    const emptyPush = await request(t.server)
+      .post(`/api/apps/${appA.public_app_id}/push`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({});
+    expect(emptyPush.status).toBe(400);
+
+    const badDate = await request(t.server)
+      .post(`/api/apps/${appA.public_app_id}/push`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ notification: { title: 'Hi' }, scheduledAt: 'not-a-date' });
+    expect(badDate.status).toBe(400);
+
+    // (b) cross-app notification logs lookup returns 404
+    const pushB = await request(t.server)
+      .post(`/api/apps/${appB.public_app_id}/push`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ notification: { title: 'Secret B' } });
+    const crossLogs = await request(t.server)
+      .get(`/api/apps/${appA.public_app_id}/notifications/${pushB.body.data.notificationId}/logs`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(crossLogs.status).toBe(404);
+
+    // (o) DELETE /api/apps/:id/drip-campaign deactivates campaign
+    await request(t.server)
+      .post(`/api/apps/${appA.public_app_id}/drip-campaign`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'To delete', is_active: true, steps: [] });
+    const delDrip = await request(t.server)
+      .delete(`/api/apps/${appA.public_app_id}/drip-campaign`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(delDrip.status).toBe(200);
+
+    // (h) user app named "Admin Panel Notifications" is NOT locked
+    const fakeInternal = (
+      await request(t.server)
+        .post('/api/apps')
+        .set('Authorization', `Bearer ${owner.token}`)
+        .send({ name: 'Admin Panel Notifications', description: 'My own app' })
+    ).body.data;
+    const updFake = await request(t.server)
+      .patch(`/api/apps/${fakeInternal.public_app_id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ description: 'Still editable' });
+    expect(updFake.status).toBe(200);
+
+    // Cleanup
+    await request(t.server)
+      .delete(`/api/apps/${fakeInternal.public_app_id}`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    await request(t.server)
+      .delete(`/api/apps/${appA.public_app_id}`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    await request(t.server)
+      .delete(`/api/apps/${appB.public_app_id}`)
+      .set('Authorization', `Bearer ${owner.token}`);
+  });
 });

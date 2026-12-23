@@ -24,8 +24,9 @@ export class SystemController {
 
   @Get('settings')
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
-  @ApiOperation({ summary: 'Get global system settings (Super Admin & Admin)' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('SUPER_ADMIN')
+  @ApiOperation({ summary: 'Get global system settings (Super Admin only)' })
   async getSettings() {
     return { success: true, data: await this.systemService.getSettings() };
   }

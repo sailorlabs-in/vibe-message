@@ -60,6 +60,16 @@ export const validateRegisterDevice = (data: any): RegisterDeviceRequest => {
   if (!subscription.keys.p256dh || !subscription.keys.auth) {
     throw invalid('subscription.keys.p256dh and auth are required');
   }
+  if (timezone !== undefined && timezone !== null && timezone !== '') {
+    if (typeof timezone !== 'string') {
+      throw invalid('timezone must be a valid IANA timezone string');
+    }
+    try {
+      Intl.DateTimeFormat(undefined, { timeZone: timezone });
+    } catch {
+      throw invalid(`Invalid timezone: ${timezone}`);
+    }
+  }
 
   return { appId, publicKey, externalUserId, subscription, timezone };
 };
@@ -101,6 +111,10 @@ export const validateSendPush = (data: any): SendPushRequest => {
 
   const req: SendPushRequest = { appId, secretKey, targets, notification };
   if (scheduledAt) {
+    const parsed = new Date(scheduledAt);
+    if (Number.isNaN(parsed.getTime())) {
+      throw invalid('scheduledAt must be a valid ISO date string');
+    }
     req.scheduledAt = scheduledAt;
   }
   return req;

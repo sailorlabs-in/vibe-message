@@ -79,8 +79,8 @@ export const environmentSchema = z
     ALLOWED_ORIGINS: str(DEFAULT_ALLOWED_ORIGINS),
     // Defaults to the first ALLOWED_ORIGINS entry (see transform below).
     FRONTEND_URL: z.string().optional(),
-    SWAGGER_USER: str('umangsailor'),
-    SWAGGER_PASS: str('Umang6Sailor'),
+    SWAGGER_USER: str('swagger-admin'),
+    SWAGGER_PASS: str(''),
 
     // Redis
     REDIS_URL: optionalStr(),
@@ -116,7 +116,7 @@ export const environmentSchema = z
     ADMIN_SECRET_KEY: str('vibe_admin_secret_key_1234567890'),
     // Falls back to the VAPID public key when unset.
     ADMIN_PUBLIC_KEY: optionalStr(),
-    NOTIFICATION_URL: str('http://localhost:3000'),
+    NOTIFICATION_URL: str('http://localhost:3201/api'),
 
     // Payload encryption
     VIBE_SYSTEM_KEY: str('vibe_sys_k9x2m4p7q1w8e3r5t6y0u2i4o8p1a3s5'),

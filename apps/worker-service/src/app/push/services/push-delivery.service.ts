@@ -4,7 +4,7 @@ import type { NotificationPayload, PushSubscription } from '@vibe-message/shared
 import { WebPushService } from '@vibe-message/web-push';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 
 import {
   PUSH_RETRY_CONFIG,
@@ -20,8 +20,8 @@ export interface PushDeliveryResult {
 
 /**
  * Delivers one stored notification to every matching active device of an app,
- * writing a notification log per device. Ported from the old server's
- * `PushService.executePushDelivery`.
+ * writing a notification log per device immediately so early `/sdk/track`
+ * receipts are never overwritten.
  */
 @Injectable()
 export class PushDeliveryService {
@@ -57,133 +57,134 @@ export class PushDeliveryService {
   async executePushDelivery(
     notificationId: number,
     appId: number,
-    targetUserIds?: string[]
+    targetUserIds?: string[],
+    fromScheduler = false
   ): Promise<PushDeliveryResult> {
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
+    const notificationRepo = this.dataSource.getRepository(Notification);
+    const deviceRepo = this.dataSource.getRepository(DeviceToken);
 
-    try {
-      const savedNotification = await queryRunner.manager.findOne(Notification, {
-        where: { id: notificationId },
+    const savedNotification = await notificationRepo.findOne({ where: { id: notificationId } });
+    if (!savedNotification) {
+      this.logger.error(`Notification ${notificationId} not found in DB`);
+      return { sent: 0, failed: 0 };
+    }
+
+    // Skip already-dispatched scheduled pushes unless the minute scheduler just claimed them.
+    if (savedNotification.scheduled_at && savedNotification.dispatched_at && !fromScheduler) {
+      return { sent: 0, failed: 0 };
+    }
+
+    if (!savedNotification.dispatched_at) {
+      await notificationRepo.update(savedNotification.id, { dispatched_at: new Date() });
+    }
+
+    const notification: NotificationPayload = decryptNotificationPayload(
+      savedNotification.payload_json
+    );
+
+    const queryBuilder = deviceRepo
+      .createQueryBuilder('dt')
+      .where('dt.app_id = :appId', { appId })
+      .andWhere('dt.is_active = true');
+
+    if (targetUserIds && targetUserIds.length > 0) {
+      queryBuilder.andWhere('dt.external_user_id IN (:...targetUserIds)', {
+        targetUserIds,
       });
+    }
 
-      if (!savedNotification) {
-        this.logger.error(`Notification ${notificationId} not found in DB`);
-        await queryRunner.commitTransaction();
-        return { sent: 0, failed: 0 };
+    const devices = await queryBuilder.getMany();
+    if (devices.length === 0) {
+      return { sent: 0, failed: 0 };
+    }
+
+    // Avoid duplicate sends when BullMQ retries the whole job.
+    const existingSent = await this.notificationLogRepository.find({
+      where: {
+        notification_id: savedNotification.id,
+        status: In(['SENT', 'DELIVERED']),
+      },
+      select: ['device_token_id'],
+    });
+    const alreadyDelivered = new Set(existingSent.map((l) => l.device_token_id));
+
+    let sentCount = 0;
+    let failedCount = 0;
+
+    const sendPromises = devices.map(async (device) => {
+      if (alreadyDelivered.has(device.id)) {
+        return;
       }
 
-      // If scheduled, ensure it hasn't already been dispatched by another process/worker
-      if (savedNotification.scheduled_at && savedNotification.dispatched_at) {
-        await queryRunner.commitTransaction();
-        return { sent: 0, failed: 0 };
-      }
-
-      if (!savedNotification.dispatched_at) {
-        await queryRunner.manager.update(Notification, savedNotification.id, {
-          dispatched_at: new Date(),
+      let savedLog: NotificationLog | null = null;
+      try {
+        // Persist PENDING log immediately so early /sdk/track updates land cleanly.
+        const log = this.notificationLogRepository.create({
+          notification_id: savedNotification.id,
+          device_token_id: device.id,
+          status: 'PENDING',
         });
-      }
+        savedLog = await this.notificationLogRepository.save(log);
 
-      const notification: NotificationPayload = decryptNotificationPayload(
-        savedNotification.payload_json
-      );
+        const subscription = JSON.parse(device.subscription_json) as PushSubscription;
 
-      const queryBuilder = queryRunner.manager
-        .createQueryBuilder(DeviceToken, 'dt')
-        .where('dt.app_id = :appId', { appId })
-        .andWhere('dt.is_active = true');
-
-      if (targetUserIds && targetUserIds.length > 0) {
-        queryBuilder.andWhere('dt.external_user_id IN (:...targetUserIds)', {
-          targetUserIds,
+        // Inject the log ID as metadata into the payload so clients/SDK can report back
+        const payload = JSON.stringify({
+          ...notification,
+          notificationLogId: savedLog.id,
         });
-      }
 
-      const devices = await queryBuilder.getMany();
+        await this.sendToDevice(subscription, payload);
 
-      if (devices.length === 0) {
-        await queryRunner.commitTransaction();
-        return { sent: 0, failed: 0 };
-      }
+        // Only advance PENDING → SENT so an early DELIVERED receipt is preserved.
+        await this.notificationLogRepository
+          .createQueryBuilder()
+          .update(NotificationLog)
+          .set({ status: 'SENT', sent_at: new Date() })
+          .where('id = :id AND status = :pending', { id: savedLog.id, pending: 'PENDING' })
+          .execute();
 
-      let sentCount = 0;
-      let failedCount = 0;
+        sentCount++;
+      } catch (error: any) {
+        const isGone = error.statusCode === 410 || error.statusCode === 404;
+        const errorCategory = isGone
+          ? 'SUBSCRIPTION_EXPIRED'
+          : isRetryableError(error)
+            ? 'TRANSIENT_ERROR'
+            : 'PERMANENT_ERROR';
+        const errorMessage = `${errorCategory}: ${error.message || 'Unknown error'}`;
 
-      const sendPromises = devices.map(async (device) => {
-        let savedLog: NotificationLog | null = null;
-        try {
-          const log = this.notificationLogRepository.create({
-            notification_id: savedNotification.id,
-            device_token_id: device.id,
-            status: 'PENDING',
+        if (savedLog) {
+          await this.notificationLogRepository.update(savedLog.id, {
+            status: 'FAILED',
+            error_message: errorMessage,
+            sent_at: new Date(),
           });
-          savedLog = await queryRunner.manager.save(log);
-
-          const subscription = JSON.parse(device.subscription_json) as PushSubscription;
-
-          // Inject the log ID as metadata into the payload so clients/SDK can report back
-          const payloadWithMeta = {
-            ...notification,
-            notificationLogId: savedLog.id,
-          };
-          const payload = JSON.stringify(payloadWithMeta);
-
-          await this.sendToDevice(subscription, payload);
-
-          savedLog.status = 'SENT';
-          savedLog.sent_at = new Date();
-          await queryRunner.manager.save(savedLog);
-
-          sentCount++;
-        } catch (error: any) {
-          const errorCategory =
-            error.statusCode === 410
-              ? 'SUBSCRIPTION_EXPIRED'
-              : isRetryableError(error)
-                ? 'TRANSIENT_ERROR'
-                : 'PERMANENT_ERROR';
-          const errorMessage = `${errorCategory}: ${error.message || 'Unknown error'}`;
-
-          if (savedLog) {
-            savedLog.status = 'FAILED';
-            savedLog.error_message = errorMessage;
-            savedLog.sent_at = new Date();
-            await queryRunner.manager.save(savedLog);
-          } else {
-            const log = this.notificationLogRepository.create({
+        } else {
+          await this.notificationLogRepository.save(
+            this.notificationLogRepository.create({
               notification_id: savedNotification.id,
               device_token_id: device.id,
               status: 'FAILED',
               error_message: errorMessage,
               sent_at: new Date(),
-            });
-            await queryRunner.manager.save(log);
-          }
-
-          failedCount++;
-
-          if (error.statusCode === 410) {
-            await queryRunner.manager.update(DeviceToken, device.id, {
-              is_active: false,
-            });
-          }
+            })
+          );
         }
-      });
 
-      await Promise.all(sendPromises);
-      await queryRunner.commitTransaction();
+        failedCount++;
 
-      return {
-        sent: sentCount,
-        failed: failedCount,
-      };
-    } catch (error) {
-      await queryRunner.rollbackTransaction();
-      throw error;
-    } finally {
-      await queryRunner.release();
-    }
+        if (isGone) {
+          await deviceRepo.update(device.id, { is_active: false });
+        }
+      }
+    });
+
+    await Promise.all(sendPromises);
+
+    return {
+      sent: sentCount,
+      failed: failedCount,
+    };
   }
 }

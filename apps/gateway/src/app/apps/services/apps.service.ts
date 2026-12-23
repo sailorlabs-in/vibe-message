@@ -9,7 +9,10 @@ import { Brackets, Repository } from 'typeorm';
 
 import { CustomExceptionFactory } from '../../common/exceptions/custom-exception.factory';
 import { EmailService } from '../../email/services/email.service';
-import { INTERNAL_APP_NAME } from '../../system/constants/system.constants';
+import {
+  INTERNAL_APP_DESCRIPTION,
+  INTERNAL_APP_NAME,
+} from '../../system/constants/system.constants';
 import type {
   AppAccessRole,
   AppMemberResponse,
@@ -56,16 +59,30 @@ export class AppsService {
     }
   }
 
+  private isInternalApp(app: App): boolean {
+    const adminAppId = this.configService.get<string>('adminApp.appId');
+    if (adminAppId && app.public_app_id === adminAppId) {
+      return true;
+    }
+    return app.name === INTERNAL_APP_NAME && app.description === INTERNAL_APP_DESCRIPTION;
+  }
+
   async getUserApps(userId: number, role: UserRole, targetUserId?: number): Promise<App[]> {
     const filterId = role === UserRole.SUPER_ADMIN && targetUserId ? targetUserId : userId;
 
-    return this.appRepository
+    const apps = await this.appRepository
       .createQueryBuilder('a')
       .leftJoin('app_members', 'am', 'am.app_id = a.id')
       .where('a.user_id = :filterId', { filterId })
       .orWhere('am.user_id = :filterId', { filterId })
       .orderBy('a.created_at', 'DESC')
       .getMany();
+
+    // Only the app owner (or a super admin) may see the secret key.
+    if (role === UserRole.SUPER_ADMIN) {
+      return apps;
+    }
+    return apps.map((app) => (app.user_id === userId ? app : { ...app, secret_key: '' }));
   }
 
   async getAppById(publicAppId: string, userId: number, role: UserRole): Promise<AppWithStats> {
@@ -119,8 +136,13 @@ export class AppsService {
       }
     }
 
+    const safeApp =
+      currentUserRole === 'owner' || currentUserRole === 'superadmin'
+        ? app
+        : { ...app, secret_key: '' };
+
     return {
-      ...(app as unknown as AppWithStats),
+      ...(safeApp as unknown as AppWithStats),
       device_count: parseInt(result.device_count || '0', 10),
       notification_count: parseInt(result.notification_count || '0', 10),
       currentUserRole,
@@ -198,7 +220,7 @@ export class AppsService {
   ): Promise<App> {
     const { app, currentUserRole } = await this.checkAppAccessAndRole(publicAppId, userId, role);
 
-    if (app.name === INTERNAL_APP_NAME) {
+    if (this.isInternalApp(app)) {
       throw CustomExceptionFactory.create(ErrorCodes.APP_INTERNAL_PROTECTED);
     }
     if (currentUserRole === 'viewer') {
@@ -236,7 +258,7 @@ export class AppsService {
   async rotateAppSecret(publicAppId: string, userId: number, role: UserRole): Promise<App> {
     const { app, currentUserRole } = await this.checkAppAccessAndRole(publicAppId, userId, role);
 
-    if (app.name === INTERNAL_APP_NAME) {
+    if (this.isInternalApp(app)) {
       throw CustomExceptionFactory.create(
         ErrorCodes.APP_INTERNAL_PROTECTED,
         'The internal notifications app credentials cannot be rotated.'
@@ -253,7 +275,7 @@ export class AppsService {
   async deleteApp(publicAppId: string, userId: number, role: UserRole): Promise<void> {
     const { app, currentUserRole } = await this.checkAppAccessAndRole(publicAppId, userId, role);
 
-    if (app.name === INTERNAL_APP_NAME) {
+    if (this.isInternalApp(app)) {
       throw CustomExceptionFactory.create(
         ErrorCodes.APP_INTERNAL_PROTECTED,
         'The internal notifications app cannot be deleted.'
