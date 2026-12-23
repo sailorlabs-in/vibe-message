@@ -1,0 +1,216 @@
+import { InjectQueue } from '@nestjs/bullmq';
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import {
+  decryptNotificationPayload,
+  encryptNotificationPayload,
+  isPayloadEncrypted,
+} from '@vibe-message/common';
+import { Notification, NotificationLog } from '@vibe-message/database';
+import { PushJobs, QueueNames, type PushJobPayload } from '@vibe-message/queues';
+import {
+  ErrorCodes,
+  NotificationLogStatus,
+  type NotificationPayload,
+} from '@vibe-message/shared-constants';
+import { Queue } from 'bullmq';
+import { DataSource, Repository } from 'typeorm';
+
+import { CustomExceptionFactory } from '../../common/exceptions/custom-exception.factory';
+
+/** Delayed BullMQ jobs are used only for notifications due within this window. */
+const SCHEDULE_QUEUE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export interface SendPushResult {
+  notificationId: number;
+  sent: number;
+  failed: number;
+  queued?: boolean;
+}
+
+export interface NotificationPayloadPreview {
+  id: number;
+  encrypted_payload: string;
+  payload: NotificationPayload;
+  is_encrypted: boolean;
+}
+
+/**
+ * Producer side of push delivery: stores the (encrypted) notification and
+ * queues a `deliver-push` job. The worker-service sends it to the devices.
+ * Notifications scheduled more than 24h ahead are picked up by the worker's
+ * minute scheduler instead.
+ */
+@Injectable()
+export class PushService {
+  private readonly logger = new Logger(PushService.name);
+
+  constructor(
+    @InjectRepository(Notification)
+    private readonly notificationRepository: Repository<Notification>,
+    @InjectRepository(NotificationLog)
+    private readonly notificationLogRepository: Repository<NotificationLog>,
+    private readonly dataSource: DataSource,
+    @InjectQueue(QueueNames.PUSH)
+    private readonly pushQueue: Queue<PushJobPayload>
+  ) {}
+
+  async sendPushNotification(
+    appId: number,
+    notification: NotificationPayload,
+    targetUserIds?: string[],
+    scheduledAt?: Date | string
+  ): Promise<SendPushResult> {
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      const newNotification = this.notificationRepository.create({
+        app_id: appId,
+        payload_json: encryptNotificationPayload(notification),
+        is_silent: notification.silent || false,
+        scheduled_at: scheduledAt ? new Date(scheduledAt) : null,
+        target_user_ids: targetUserIds ? JSON.stringify(targetUserIds) : null,
+      });
+
+      const savedNotification = await queryRunner.manager.save(newNotification);
+      await queryRunner.commitTransaction();
+
+      const jobData: PushJobPayload = {
+        notificationId: savedNotification.id,
+        appId,
+        targetUserIds,
+      };
+
+      if (scheduledAt) {
+        const delayMs = Math.max(0, new Date(scheduledAt).getTime() - Date.now());
+        // Due within 24h: also queue a delayed job for second-precision delivery
+        if (delayMs > 0 && delayMs <= SCHEDULE_QUEUE_WINDOW_MS) {
+          await this.pushQueue.add(PushJobs.DELIVER, jobData, {
+            delay: delayMs,
+            jobId: `scheduled-push-${savedNotification.id}`,
+          });
+          return { notificationId: savedNotification.id, sent: 0, failed: 0, queued: true };
+        }
+        return { notificationId: savedNotification.id, sent: 0, failed: 0, queued: false };
+      }
+
+      await this.pushQueue.add(PushJobs.DELIVER, jobData, {
+        jobId: `push-${savedNotification.id}`,
+      });
+
+      return { notificationId: savedNotification.id, sent: 0, failed: 0, queued: true };
+    } catch (error) {
+      if (queryRunner.isTransactionActive) {
+        await queryRunner.rollbackTransaction();
+      }
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  async getNotificationLogs(notificationId: number): Promise<NotificationLog[]> {
+    return this.notificationLogRepository.find({
+      where: { notification_id: notificationId },
+      relations: ['device_token'],
+      order: { sent_at: 'DESC' },
+    });
+  }
+
+  /** Sent notifications (newest first), or future scheduled ones (soonest first). */
+  async getAppNotifications(appId: number, limit = 50, scheduled = false): Promise<Notification[]> {
+    const now = new Date();
+    const qb = this.notificationRepository
+      .createQueryBuilder('n')
+      .where('n.app_id = :appId', { appId });
+
+    if (scheduled) {
+      return qb
+        .andWhere('n.scheduled_at IS NOT NULL')
+        .andWhere('n.scheduled_at > :now', { now })
+        .orderBy('n.scheduled_at', 'ASC')
+        .take(limit)
+        .getMany();
+    }
+    return qb
+      .andWhere('(n.scheduled_at IS NULL OR n.scheduled_at <= :now)', { now })
+      .orderBy('n.created_at', 'DESC')
+      .take(limit)
+      .getMany();
+  }
+
+  async deleteNotification(appId: number, notificationId: number): Promise<void> {
+    await this.notificationRepository.delete({ app_id: appId, id: notificationId });
+  }
+
+  async clearAppNotifications(appId: number): Promise<void> {
+    await this.notificationRepository.delete({ app_id: appId });
+  }
+
+  /** Delivery receipt reported by the service worker (POST /sdk/track). */
+  async updateLogStatus(
+    logId: number,
+    status: 'DELIVERED' | 'FAILED',
+    errorMessage?: string
+  ): Promise<void> {
+    const updateData: Partial<NotificationLog> = {
+      status,
+      error_message: errorMessage || null,
+    };
+    if (status === NotificationLogStatus.DELIVERED) {
+      updateData.delivered_at = new Date();
+    }
+    await this.notificationLogRepository.update(logId, updateData);
+  }
+
+  async getNotificationPayloadPreview(
+    appId: number,
+    notificationId: number
+  ): Promise<NotificationPayloadPreview> {
+    const notification = await this.notificationRepository.findOne({
+      where: { id: notificationId, app_id: appId },
+    });
+    if (!notification) {
+      throw CustomExceptionFactory.create(ErrorCodes.NOTIFICATION_NOT_FOUND);
+    }
+
+    const rawPayload = notification.payload_json;
+    return {
+      id: notification.id,
+      encrypted_payload: rawPayload,
+      payload: decryptNotificationPayload(rawPayload),
+      is_encrypted: isPayloadEncrypted(rawPayload),
+    };
+  }
+
+  /** Boot-time migration: encrypts notifications stored as plaintext by old versions. */
+  async ensureNotificationsEncrypted(): Promise<number> {
+    try {
+      const notifications = await this.notificationRepository.find();
+      let updatedCount = 0;
+      for (const notif of notifications) {
+        if (!isPayloadEncrypted(notif.payload_json)) {
+          await this.notificationRepository.update(notif.id, {
+            payload_json: encryptNotificationPayload(notif.payload_json),
+          });
+          updatedCount++;
+        }
+      }
+      if (updatedCount > 0) {
+        this.logger.log(
+          `🔐 Confidentiality Migration: Encrypted ${updatedCount} existing plaintext notification(s) in database.`
+        );
+      }
+      return updatedCount;
+    } catch (error) {
+      this.logger.error(
+        `⚠️ Failed to migrate notifications to encrypted format: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+      return 0;
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
-import ApiRequest from '../../services/ApiRequest';
+import ApiRequest from '@/utils/ApiRequest';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -42,7 +42,9 @@ export const fetchDripCampaign = createAsyncThunk<
   try {
     const response = await ApiRequest(`/apps/${publicAppId}/drip-campaign`, 'get');
     const data = response.data; // null when no campaign exists yet
-    if (!data) return null;
+    if (!data) {
+      return null;
+    }
 
     // Map DB drip_steps -> DripStepPayload
     const steps: DripStepPayload[] = (data.steps ?? []).map((s: any, idx: number) => {
@@ -98,7 +100,9 @@ export const saveDripCampaign = createAsyncThunk<
       let payload: { title?: string; body?: string } = {};
       try {
         payload = JSON.parse(s.notification_payload_json);
-      } catch {}
+      } catch {
+        // Malformed payload JSON: fall back to an empty payload.
+      }
       return {
         id: String(s.id ?? idx),
         dayDelay: s.delay_days ?? 0,

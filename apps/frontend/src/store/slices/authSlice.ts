@@ -1,6 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
-import ApiRequest from '../../services/ApiRequest';
-import { User, AuthResponse } from '../../types';
+import ApiRequest from '@/utils/ApiRequest';
+import type { User, AuthResponse } from '@/types';
 
 interface AuthState {
   user: User | null;
@@ -119,31 +119,29 @@ export const resetPassword = createAsyncThunk<
   }
 });
 
-export const requestEnterpriseKey = createAsyncThunk<
-  User,
-  void,
-  { rejectValue: string }
->('auth/requestEnterpriseKey', async (_, { rejectWithValue }) => {
-  try {
-    const response = await ApiRequest('/user/enterprise-key/request', 'post');
-    return response.data;
-  } catch (error: any) {
-    return rejectWithValue(error.response?.data?.message || 'Failed to request enterprise key');
+export const requestEnterpriseKey = createAsyncThunk<User, void, { rejectValue: string }>(
+  'auth/requestEnterpriseKey',
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await ApiRequest('/user/enterprise-key/request', 'post');
+      return response.data;
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to request enterprise key');
+    }
   }
-});
+);
 
-export const shuffleEnterpriseKey = createAsyncThunk<
-  User,
-  void,
-  { rejectValue: string }
->('auth/shuffleEnterpriseKey', async (_, { rejectWithValue }) => {
-  try {
-    const response = await ApiRequest('/user/enterprise-key/shuffle', 'post');
-    return response.data;
-  } catch (error: any) {
-    return rejectWithValue(error.response?.data?.message || 'Failed to shuffle enterprise key');
+export const shuffleEnterpriseKey = createAsyncThunk<User, void, { rejectValue: string }>(
+  'auth/shuffleEnterpriseKey',
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await ApiRequest('/user/enterprise-key/shuffle', 'post');
+      return response.data;
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to shuffle enterprise key');
+    }
   }
-});
+);
 
 // Slice
 const authSlice = createSlice({

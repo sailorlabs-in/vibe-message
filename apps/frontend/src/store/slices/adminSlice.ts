@@ -1,6 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
-import ApiRequest from '../../services/ApiRequest';
-import { User, UserStatus, UserRole } from '../../types';
+import ApiRequest from '@/utils/ApiRequest';
+import type { User, UserStatus, UserRole } from '@/types';
 
 interface AdminState {
   users: User[];
@@ -23,8 +23,12 @@ export const fetchAllUsers = createAsyncThunk<
   try {
     const url = status ? `/admin/users?status=${status}` : '/admin/users';
     const response = await ApiRequest(url, 'get');
-    if (Array.isArray(response?.data)) return response.data;
-    if (Array.isArray(response)) return response;
+    if (Array.isArray(response?.data)) {
+      return response.data;
+    }
+    if (Array.isArray(response)) {
+      return response;
+    }
     return [];
   } catch (error: any) {
     return rejectWithValue(error.response?.data?.message || 'Failed to fetch users');
@@ -76,7 +80,9 @@ export const updateCronJobLimit = createAsyncThunk<
   { rejectValue: string }
 >('admin/updateCronJobLimit', async ({ userId, cronJobLimit }, { rejectWithValue }) => {
   try {
-    const response = await ApiRequest(`/admin/users/${userId}/cron-job-limit`, 'patch', { cronJobLimit });
+    const response = await ApiRequest(`/admin/users/${userId}/cron-job-limit`, 'patch', {
+      cronJobLimit,
+    });
     return response.data;
   } catch (error: any) {
     return rejectWithValue(error.response?.data?.message || 'Failed to update cron job limit');
@@ -141,31 +147,29 @@ export const unregisterAllSystemDevices = createAsyncThunk<void, void, { rejectV
   }
 );
 
-export const approveEnterpriseKey = createAsyncThunk<
-  User,
-  number,
-  { rejectValue: string }
->('admin/approveEnterpriseKey', async (userId, { rejectWithValue }) => {
-  try {
-    const response = await ApiRequest(`/admin/users/${userId}/enterprise-key`, 'post');
-    return response.data;
-  } catch (error: any) {
-    return rejectWithValue(error.response?.data?.message || 'Failed to approve enterprise key');
+export const approveEnterpriseKey = createAsyncThunk<User, number, { rejectValue: string }>(
+  'admin/approveEnterpriseKey',
+  async (userId, { rejectWithValue }) => {
+    try {
+      const response = await ApiRequest(`/admin/users/${userId}/enterprise-key`, 'post');
+      return response.data;
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to approve enterprise key');
+    }
   }
-});
+);
 
-export const revokeEnterpriseKey = createAsyncThunk<
-  User,
-  number,
-  { rejectValue: string }
->('admin/revokeEnterpriseKey', async (userId, { rejectWithValue }) => {
-  try {
-    const response = await ApiRequest(`/admin/users/${userId}/enterprise-key`, 'delete');
-    return response.data;
-  } catch (error: any) {
-    return rejectWithValue(error.response?.data?.message || 'Failed to revoke enterprise key');
+export const revokeEnterpriseKey = createAsyncThunk<User, number, { rejectValue: string }>(
+  'admin/revokeEnterpriseKey',
+  async (userId, { rejectWithValue }) => {
+    try {
+      const response = await ApiRequest(`/admin/users/${userId}/enterprise-key`, 'delete');
+      return response.data;
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to revoke enterprise key');
+    }
   }
-});
+);
 
 // Slice
 const adminSlice = createSlice({

@@ -1,6 +1,8 @@
 import { configureStore } from '@reduxjs/toolkit';
-import { useDispatch, useSelector, TypedUseSelectorHook } from 'react-redux';
-import rootReducer, { RootState } from './rootReducer';
+import type { TypedUseSelectorHook } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
+import type { RootState } from './rootReducer';
+import rootReducer from './rootReducer';
 
 export const store = configureStore({
   reducer: rootReducer,

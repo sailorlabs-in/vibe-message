@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { addIcon, Icon as IconifyIcon, IconProps as IconifyProps } from '@iconify/react';
+import type { IconProps as IconifyProps } from '@iconify/react';
+import { addIcon, Icon as IconifyIcon } from '@iconify/react';
 import solarData from './solar-icons-data.json';
 
 const SOLAR_BODIES: Record<string, string> = solarData;

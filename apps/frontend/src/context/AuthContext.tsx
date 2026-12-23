@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useEffect, ReactNode } from 'react';
-import { User } from '../types';
-import { useAppDispatch, useAppSelector } from '../store/store';
-import { getCurrentUser, logoutUser } from '../store/slices/authSlice';
+import type { ReactNode } from 'react';
+import React, { createContext, useContext, useEffect } from 'react';
+import type { User } from '@/types';
+import { useAppDispatch, useAppSelector } from '@/store/store';
+import { getCurrentUser, logoutUser } from '@/store/slices/authSlice';
 
 interface AuthContextType {
   user: User | null;

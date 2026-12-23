@@ -1,0 +1,9 @@
+{
+  "name": "@vibe-message/config",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/config/src",
+  "projectType": "library",
+  "tags": ["type:infra"],
+  "// targets": "to see all targets run: nx show project @vibe-message/config --web",
+  "targets": {}
+}

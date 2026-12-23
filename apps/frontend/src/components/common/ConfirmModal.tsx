@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback } from 'react';
+import React, { useEffect } from 'react';
 import ReactDOM from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { RiAlertLine } from '@remixicon/react';
@@ -33,11 +33,14 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   variant = 'danger',
 }) => {
   // Close on Escape
-  useCallback(() => {}, []);
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      return;
+    }
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !loading) onClose();
+      if (e.key === 'Escape' && !loading) {
+        onClose();
+      }
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
@@ -62,9 +65,17 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
 
           {/* Panel */}
           <motion.div
-            initial={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.95, y: shouldReduceMotion ? 0 : 16 }}
+            initial={{
+              opacity: 0,
+              scale: shouldReduceMotion ? 1 : 0.95,
+              y: shouldReduceMotion ? 0 : 16,
+            }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.95, y: shouldReduceMotion ? 0 : 16 }}
+            exit={{
+              opacity: 0,
+              scale: shouldReduceMotion ? 1 : 0.95,
+              y: shouldReduceMotion ? 0 : 16,
+            }}
             transition={
               shouldReduceMotion
                 ? { duration: 0.15 }
@@ -103,7 +114,11 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
 
             {/* Buttons */}
             <div className="flex flex-col-reverse sm:flex-row gap-2.5 sm:gap-3">
-              <button onClick={onClose} disabled={loading} className="btn-secondary w-full sm:flex-1">
+              <button
+                onClick={onClose}
+                disabled={loading}
+                className="btn-secondary w-full sm:flex-1"
+              >
                 Cancel
               </button>
               <button

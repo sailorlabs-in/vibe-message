@@ -1,0 +1,5 @@
+# Exclude non-javascript/typescript assets from Nx project graph scanning
+k8s
+selfhosted
+ai_implementation_plans
+apps/server

@@ -1,4 +1,4 @@
-import {
+import type {
   InitOptions,
   RegisterDeviceOptions,
   PushSubscription,
@@ -93,8 +93,9 @@ export class NotificationClient {
       throw new Error('Failed to get VAPID public key');
     }
 
-    this.vapidPublicKey = data.data.publicKey;
-    return this.vapidPublicKey!;
+    const publicKey: string = data.data.publicKey;
+    this.vapidPublicKey = publicKey;
+    return publicKey;
   }
 
   /**
@@ -240,12 +241,18 @@ export class NotificationClient {
       }
     }
 
+    const p256dhKey = subscription.getKey('p256dh');
+    const authKey = subscription.getKey('auth');
+    if (!p256dhKey || !authKey) {
+      throw new Error('Push subscription is missing encryption keys');
+    }
+
     // Convert subscription to plain object
     const subscriptionObject: PushSubscription = {
       endpoint: subscription.endpoint,
       keys: {
-        p256dh: btoa(String.fromCharCode(...new Uint8Array(subscription.getKey('p256dh')!))),
-        auth: btoa(String.fromCharCode(...new Uint8Array(subscription.getKey('auth')!))),
+        p256dh: btoa(String.fromCharCode(...new Uint8Array(p256dhKey))),
+        auth: btoa(String.fromCharCode(...new Uint8Array(authKey))),
       },
     };
 

@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
-import { useHealthStatus } from '../../hooks/useHealthStatus';
-import { useSystem } from '../../context/SystemContext';
+import { useHealthStatus } from '@/hooks/useHealthStatus';
+import { useSystem } from '@/context/SystemContext';
 import { RiTerminalBoxLine, RiShieldCheckLine } from '@remixicon/react';
 
 const ORIGINAL_DOCS_URL = 'https://vibemessage.sailorlabs.in/docs';
@@ -192,7 +192,8 @@ export default function Footer() {
         {/* Telemetry Status Bar & Copyright */}
         <div className="pt-8 border-t border-theme-border flex flex-col sm:flex-row justify-between items-center gap-4 text-xs text-theme-text-muted">
           <div>
-            &copy; {new Date().getFullYear()} SailorLabs.in. Vibe Message open-standard infrastructure.
+            &copy; {new Date().getFullYear()} SailorLabs.in. Vibe Message open-standard
+            infrastructure.
           </div>
           <div className="flex items-center space-x-2.5 px-3 py-1.5 rounded-full bg-theme-bg-secondary border border-theme-border shadow-2xs">
             {health.status === 'loading' && (
