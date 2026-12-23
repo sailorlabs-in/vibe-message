@@ -32,9 +32,17 @@ COPY libs/modules/redis/package.json         ./libs/modules/redis/package.json
 COPY libs/modules/web-push/package.json      ./libs/modules/web-push/package.json
 COPY libs/persistence/database/package.json  ./libs/persistence/database/package.json
 
-# bcrypt ships a native binding fetched by its install script
+# bcrypt ships a native binding fetched by its install script.
+# package-lock.json can omit Linux optional deps for @tailwindcss/oxide when
+# regenerated on Windows/macOS, so ensure the musl binary is present on Alpine.
 RUN npm ci --ignore-scripts \
-  && if [ -d node_modules/bcrypt ]; then npm rebuild bcrypt; fi
+  && if [ -d node_modules/bcrypt ]; then npm rebuild bcrypt; fi \
+  && OXIDE_VER="$(node -p "require('./node_modules/@tailwindcss/oxide/package.json').version")" \
+  && case "$(uname -m)" in x86_64) ARCH=x64 ;; aarch64) ARCH=arm64 ;; *) ARCH="$(uname -m)" ;; esac \
+  && OXIDE_PKG="@tailwindcss/oxide-linux-${ARCH}-musl" \
+  && if [ ! -d "node_modules/${OXIDE_PKG}" ]; then \
+       npm install --no-save --ignore-scripts --no-audit --no-fund "${OXIDE_PKG}@${OXIDE_VER}"; \
+     fi
 
 # ============================================================
 # Stage 2: builder — compile via Nx (the SDK lib first through ^build)
