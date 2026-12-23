@@ -8,7 +8,7 @@ export default registerAs('app', () => {
     nodeEnv: env.NODE_ENV,
     isProduction: env.NODE_ENV === 'production',
     isSelfHosted: env.IS_SELF_HOSTED,
-    gatewayPort: env.GATEWAY_PORT ?? env.PORT ?? 3200,
+    gatewayPort: env.GATEWAY_PORT ?? env.PORT ?? 3201,
     workerPort: env.WORKER_PORT,
     /** Canonical public URL of the frontend (reset-password links, etc.). */
     frontendUrl: env.FRONTEND_URL,

@@ -58,14 +58,14 @@ export const Configuration: React.FC = () => (
         {
           name: 'GATEWAY_PORT',
           type: 'number',
-          def: '3200',
+          def: '3201',
           children: 'Gateway port. Wins over PORT. The compose file sets both from PORT.',
         },
         {
           name: 'WORKER_PORT',
           type: 'number',
-          def: '3201',
-          children: 'Port of the worker’s health endpoint.',
+          def: '3203',
+          children: 'Port of the worker’s health endpoint (containers explicitly set 3201).',
         },
         {
           name: 'LOG_LEVEL',
@@ -409,7 +409,7 @@ export const Configuration: React.FC = () => (
         {
           name: 'VIBE_MAIN_SERVER_URL',
           type: 'string',
-          def: 'http://localhost:3200/api',
+          def: 'http://localhost:3201/api',
           children: (
             <>
               Where the licence is checked. The compose file defaults it to{' '}

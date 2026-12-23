@@ -72,7 +72,7 @@ export function ConnectStep({
           label="Gateway URL"
           value={config.baseUrl}
           onValueChange={(v) => onFieldChange('baseUrl', v)}
-          placeholder="http://localhost:3200"
+          placeholder="http://localhost:3201"
           inputMode="url"
           mono
           hint={

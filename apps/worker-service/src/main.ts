@@ -32,7 +32,7 @@ async function bootstrap(): Promise<void> {
 
   const configService = app.get(ConfigService);
   const port =
-    configService.get<number>('app.workerPort') ?? Number(process.env.WORKER_PORT ?? 3201);
+    configService.get<number>('app.workerPort') ?? Number(process.env.WORKER_PORT ?? 3203);
 
   await app.listen(port);
 

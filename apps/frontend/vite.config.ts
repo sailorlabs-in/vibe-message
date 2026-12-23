@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => {
   const isAbsoluteUrl = /^https?:\/\//i.test(rawApiUrl);
   const proxyTarget = isAbsoluteUrl
     ? rawApiUrl.replace(/\/api\/?$/, '')
-    : env.VITE_BACKEND_URL || 'http://localhost:3200';
+    : env.VITE_BACKEND_URL || 'http://localhost:3201';
 
   return {
     plugins: [react()],
@@ -42,7 +42,7 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: true,
-      port: parseInt(env.PORT || '3001', 10),
+      port: parseInt(env.PORT || '3200', 10),
       headers: {
         // Allow service worker to control the root scope
         'Service-Worker-Allowed': '/',

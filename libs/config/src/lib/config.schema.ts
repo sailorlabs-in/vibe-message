@@ -57,7 +57,7 @@ export const environmentSchema = z
     // Legacy single-port variable; GATEWAY_PORT wins when both are set.
     PORT: optionalInt(),
     GATEWAY_PORT: optionalInt(),
-    WORKER_PORT: int(3201),
+    WORKER_PORT: int(3203),
 
     // Database
     DATABASE_URL: required('DATABASE_URL'),
@@ -109,7 +109,7 @@ export const environmentSchema = z
     // Self-hosted / enterprise
     IS_SELF_HOSTED: flag(false),
     ENTERPRISE_KEY: optionalStr(),
-    VIBE_MAIN_SERVER_URL: str('http://localhost:3200/api'),
+    VIBE_MAIN_SERVER_URL: str('http://localhost:3201/api'),
 
     // Internal admin app (used for system notifications)
     ADMIN_APP_ID: str('vibe_admin_app_id'),
