@@ -1,4 +1,4 @@
-/** Page headline. Static, rendered on the server. */
+/** Page headline. Static, rendered on the server side. */
 export function Intro() {
   return (
     <section
