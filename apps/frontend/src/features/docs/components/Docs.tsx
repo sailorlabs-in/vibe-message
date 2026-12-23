@@ -58,7 +58,9 @@ export const Docs: React.FC = () => {
   return (
     <DocsContext.Provider value={nav}>
       <div className="mx-auto max-w-page px-4 pb-10 pt-12 sm:px-6 sm:pt-16">
-        <h1 className="font-display text-4xl font-normal text-ink sm:text-5xl">Documentation</h1>
+        <h1 className="font-display text-4xl font-normal !tracking-[0.01em] text-ink sm:text-5xl">
+          Documentation
+        </h1>
         <p className="mt-3 max-w-prose text-base text-ink-soft sm:text-lg">
           How to send web push with Vibe Message: the SDK for your site and your server, the service
           worker, the REST API, and running the platform yourself.

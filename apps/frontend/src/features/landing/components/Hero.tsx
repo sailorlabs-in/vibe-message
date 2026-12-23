@@ -73,7 +73,7 @@ export const Hero: React.FC = () => {
             as="h1"
             id="hero-heading"
             reveal={false}
-            className="font-display text-[2.875rem] font-normal leading-[1.04] tracking-[-0.015em] text-ink sm:text-6xl lg:text-[5.25rem]"
+            className="font-display text-[2.875rem] font-normal leading-[1.04] !tracking-[0.012em] text-ink sm:text-6xl lg:text-[5.25rem]"
           >
             Send web push from your server in one call.
           </MaskedHeading>

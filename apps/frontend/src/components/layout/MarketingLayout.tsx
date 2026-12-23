@@ -1,10 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { RiCloseLine, RiMenuLine } from '@remixicon/react';
 import { useAuth } from '@/context/AuthContext';
 import { HEALTH_POLL_MS, useGetHealthQuery } from '@/store/api';
-import { ButtonLink, IconButton, RouteTransition } from '@/components/ui';
-import { gsap, motion, useGSAP } from '@/lib/gsap';
+import { ButtonLink, RouteTransition } from '@/components/ui';
+import { DUR, EASE, gsap, motion, useGSAP } from '@/lib/gsap';
+import { usePresence } from '@/lib/presence';
 import { cn } from '@/utils/cn';
 import { Logo } from './Logo';
 import { ThemeSwitcher } from './ThemeSwitcher';
@@ -19,12 +19,40 @@ const navLinks = [
   { to: '/docs', label: 'Docs' },
 ];
 
-/** Public pages: landing, docs, legal. Slim top bar + footer with live API status. */
-export const MarketingLayout: React.FC = () => {
+/** Public pages: landing, docs, legal. Floating pill header + footer with live API status. */
+export const MarketingLayout: React.FC = () => (
+  <div className="flex min-h-screen flex-col">
+    <a
+      href="#main"
+      className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[200] focus:rounded-control focus:bg-ink focus:px-3 focus:py-2 focus:text-canvas"
+    >
+      Skip to content
+    </a>
+    <MarketingHeader />
+
+    <main id="main" className="flex-1">
+      <RouteTransition>
+        <Outlet />
+      </RouteTransition>
+    </main>
+
+    <MarketingFooter />
+  </div>
+);
+
+/**
+ * Sticky header: a floating pill, 4rem tall in total (docs sidebars stick below it at
+ * `top-16`). Below `lg` the pill holds the logo and a menu toggle; the menu opens as a
+ * card under the pill and plays its exit before it unmounts.
+ */
+const MarketingHeader: React.FC = () => {
   const { user } = useAuth();
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
-  const drawer = useRef<HTMLDivElement>(null);
+  const [mounted, unmount] = usePresence(open);
+  const root = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const wasMounted = useRef(false);
   const location = useLocation();
 
   useEffect(() => {
@@ -36,38 +64,107 @@ export const MarketingLayout: React.FC = () => {
 
   useEffect(() => setOpen(false), [location.pathname, location.hash]);
 
+  // Escape closes the menu and gives focus back to the toggle.
   useEffect(() => {
-    if (open && drawer.current && !motion.reduced()) {
-      gsap.fromTo(drawer.current, { opacity: 0, y: -8 }, { opacity: 1, y: 0, duration: 0.22 });
+    if (!open) {
+      return;
     }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        toggle.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
   }, [open]);
 
+  // The menu closes itself when the viewport grows past the mobile breakpoint.
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = () => mq.matches && setOpen(false);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Enter / exit. Interruptible: each run kills the previous one and animates from where
+  // things are, so a quick double tap never jumps.
+  useLayoutEffect(() => {
+    const scope = root.current;
+    if (!scope) {
+      return;
+    }
+    const fresh = mounted && !wasMounted.current;
+    wasMounted.current = mounted;
+    const ctx = gsap.context(() => {
+      const bars = { top: '[data-bar="top"]', bottom: '[data-bar="bottom"]' };
+      if (motion.reduced()) {
+        gsap.set(bars.top, { y: open ? 0 : -3.5, rotate: open ? 45 : 0 });
+        gsap.set(bars.bottom, { y: open ? 0 : 3.5, rotate: open ? -45 : 0 });
+        if (!open && mounted) {
+          unmount();
+        }
+        return;
+      }
+      gsap.to(bars.top, { y: open ? 0 : -3.5, rotate: open ? 45 : 0, duration: DUR.enter });
+      gsap.to(bars.bottom, { y: open ? 0 : 3.5, rotate: open ? -45 : 0, duration: DUR.enter });
+      if (!mounted) {
+        return;
+      }
+      if (open) {
+        if (fresh) {
+          gsap.set('[data-menu-backdrop]', { opacity: 0 });
+          gsap.set('[data-menu-panel]', { opacity: 0, y: -10, scale: 0.97 });
+          gsap.set('[data-menu-item]', { opacity: 0, y: 8 });
+        }
+        const tl = gsap.timeline({ defaults: { ease: EASE.out } });
+        tl.to('[data-menu-backdrop]', { opacity: 1, duration: DUR.enter }, 0)
+          .to('[data-menu-panel]', { opacity: 1, y: 0, scale: 1, duration: DUR.enter }, 0)
+          .to(
+            '[data-menu-item]',
+            { opacity: 1, y: 0, duration: DUR.enter, stagger: 0.035, clearProps: 'transform' },
+            0.06
+          );
+      } else {
+        const tl = gsap.timeline({ defaults: { ease: EASE.in }, onComplete: unmount });
+        tl.to('[data-menu-item]', { opacity: 0, duration: 0.1 }, 0)
+          .to('[data-menu-panel]', { opacity: 0, y: -6, scale: 0.98, duration: DUR.exit }, 0.04)
+          .to('[data-menu-backdrop]', { opacity: 0, duration: DUR.exit }, 0.04);
+      }
+    }, scope);
+    return () => ctx.kill();
+  }, [open, mounted, unmount]);
+
+  const pill = cn(
+    'relative flex h-12 items-center gap-4 rounded-full border pl-4 pr-1.5 backdrop-blur-md transition-[background-color,border-color,box-shadow] duration-200',
+    scrolled || open
+      ? 'border-line bg-canvas/85 shadow-pop'
+      : 'border-line/70 bg-canvas/60 shadow-none'
+  );
+
   return (
-    <div className="flex min-h-screen flex-col">
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[200] focus:rounded-control focus:bg-ink focus:px-3 focus:py-2 focus:text-canvas"
-      >
-        Skip to content
-      </a>
-      <header
-        className={cn(
-          'sticky top-0 z-50 border-b transition-colors duration-200',
-          scrolled ? 'border-line bg-canvas/90 backdrop-blur-md' : 'border-transparent bg-canvas'
-        )}
-      >
-        <div className="mx-auto flex h-16 max-w-page items-center gap-6 px-4 sm:px-6">
-          <Link to="/" aria-label="Vibe Message home">
+    <header ref={root} className="sticky top-0 z-50 px-2 py-2 sm:px-4">
+      {mounted && (
+        <div
+          data-menu-backdrop
+          aria-hidden
+          className="fixed inset-0 -z-10 bg-[rgb(var(--c-shadow)/0.35)] lg:hidden"
+          onClick={() => setOpen(false)}
+        />
+      )}
+      <div className="relative mx-auto max-w-page">
+        <div className={pill}>
+          <Link to="/" aria-label="Vibe Message home" className="shrink-0">
             <Logo />
           </Link>
-          <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
+          <nav aria-label="Main" className="hidden items-center gap-0.5 lg:flex">
             {navLinks.map((l) => (
               <NavLink
                 key={l.to}
                 to={l.to}
                 className={({ isActive }) =>
                   cn(
-                    'rounded-control px-3 py-2 text-sm font-semibold transition-colors hover:text-ink',
+                    'rounded-full px-3 py-1.5 text-sm font-semibold transition-colors hover:bg-raised hover:text-ink',
                     isActive && !l.to.includes('#') ? 'text-ink' : 'text-ink-soft'
                   )
                 }
@@ -79,7 +176,7 @@ export const MarketingLayout: React.FC = () => {
               href={GITHUB_URL}
               target="_blank"
               rel="noreferrer"
-              className="rounded-control px-3 py-2 text-sm font-semibold text-ink-soft hover:text-ink"
+              className="rounded-full px-3 py-1.5 text-sm font-semibold text-ink-soft transition-colors hover:bg-raised hover:text-ink"
             >
               GitHub
             </a>
@@ -87,37 +184,58 @@ export const MarketingLayout: React.FC = () => {
           <div className="ml-auto hidden items-center gap-2 lg:flex">
             <ThemeSwitcher />
             {user ? (
-              <ButtonLink to="/dashboard" variant="ink" size="sm">
+              <ButtonLink to="/dashboard" variant="ink" size="sm" className="rounded-full">
                 Open dashboard
               </ButtonLink>
             ) : (
               <>
-                <ButtonLink to="/login" variant="ghost" size="sm">
+                <ButtonLink to="/login" variant="ghost" size="sm" className="rounded-full">
                   Sign in
                 </ButtonLink>
-                <ButtonLink to="/signup" variant="ink" size="sm">
+                <ButtonLink to="/signup" variant="ink" size="sm" className="rounded-full">
                   Create free account
                 </ButtonLink>
               </>
             )}
           </div>
-          <IconButton
-            label={open ? 'Close menu' : 'Open menu'}
-            className="ml-auto lg:hidden"
+          <button
+            ref={toggle}
+            type="button"
             onClick={() => setOpen((o) => !o)}
+            aria-label={open ? 'Close menu' : 'Open menu'}
             aria-expanded={open}
+            aria-controls="mobile-menu"
+            className="relative ml-auto inline-flex h-9 w-9 items-center justify-center rounded-full text-ink transition-colors hover:bg-raised lg:hidden"
           >
-            {open ? <RiCloseLine size={20} /> : <RiMenuLine size={20} />}
-          </IconButton>
+            <span
+              data-bar="top"
+              aria-hidden
+              className="absolute h-[1.5px] w-[18px] rounded-full bg-current"
+              style={{ transform: 'translateY(-3.5px)' }}
+            />
+            <span
+              data-bar="bottom"
+              aria-hidden
+              className="absolute h-[1.5px] w-[18px] rounded-full bg-current"
+              style={{ transform: 'translateY(3.5px)' }}
+            />
+          </button>
         </div>
-        {open && (
-          <div ref={drawer} className="border-t border-line bg-canvas px-4 pb-5 pt-2 lg:hidden">
+
+        {mounted && (
+          <div
+            id="mobile-menu"
+            data-menu-panel
+            className="absolute inset-x-0 top-[calc(100%+0.5rem)] max-h-[calc(100dvh-5.5rem)] origin-top overflow-y-auto rounded-[1.75rem] border border-line bg-canvas/95 p-2 shadow-pop backdrop-blur-xl lg:hidden"
+          >
             <nav aria-label="Mobile" className="flex flex-col">
               {navLinks.map((l) => (
                 <Link
                   key={l.to}
                   to={l.to}
-                  className="border-b border-line py-3 text-base font-semibold text-ink"
+                  data-menu-item
+                  onClick={() => setOpen(false)}
+                  className="rounded-2xl px-4 py-3 text-base font-semibold text-ink transition-colors hover:bg-raised"
                 >
                   {l.label}
                 </Link>
@@ -126,23 +244,27 @@ export const MarketingLayout: React.FC = () => {
                 href={GITHUB_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="border-b border-line py-3 text-base font-semibold text-ink"
+                data-menu-item
+                className="rounded-2xl px-4 py-3 text-base font-semibold text-ink transition-colors hover:bg-raised"
               >
                 GitHub
               </a>
             </nav>
-            <div className="mt-4 flex items-center justify-between gap-3">
+            <div
+              data-menu-item
+              className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-line px-2 pb-1 pt-3"
+            >
               <ThemeSwitcher />
               {user ? (
-                <ButtonLink to="/dashboard" variant="ink" size="sm">
+                <ButtonLink to="/dashboard" variant="ink" size="sm" className="rounded-full">
                   Open dashboard
                 </ButtonLink>
               ) : (
                 <div className="flex gap-2">
-                  <ButtonLink to="/login" variant="secondary" size="sm">
+                  <ButtonLink to="/login" variant="secondary" size="sm" className="rounded-full">
                     Sign in
                   </ButtonLink>
-                  <ButtonLink to="/signup" variant="ink" size="sm">
+                  <ButtonLink to="/signup" variant="ink" size="sm" className="rounded-full">
                     Create account
                   </ButtonLink>
                 </div>
@@ -150,16 +272,8 @@ export const MarketingLayout: React.FC = () => {
             </div>
           </div>
         )}
-      </header>
-
-      <main id="main" className="flex-1">
-        <RouteTransition>
-          <Outlet />
-        </RouteTransition>
-      </main>
-
-      <MarketingFooter />
-    </div>
+      </div>
+    </header>
   );
 };
 

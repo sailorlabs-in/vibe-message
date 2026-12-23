@@ -88,7 +88,7 @@ export const SelfHost: React.FC = () => {
         <div>
           <MaskedHeading
             id="self-host-heading"
-            className="font-display text-4xl font-normal tracking-[-0.01em] sm:text-5xl"
+            className="font-display text-4xl font-normal !tracking-[0.01em] sm:text-5xl"
           >
             Run the whole stack on your own servers
           </MaskedHeading>
