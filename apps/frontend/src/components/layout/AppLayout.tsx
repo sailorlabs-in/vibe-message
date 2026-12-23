@@ -146,7 +146,7 @@ export const AppLayout: React.FC = () => {
             tone="light"
             suffix={
               isSelfHosted ? (
-                <span className="rounded bg-rail-hover px-1.5 py-0.5 text-2xs font-semibold text-rail-muted">
+                <span className="rounded bg-rail-hover px-1.5 py-[3px] text-2xs font-semibold leading-none text-rail-muted">
                   Self-hosted
                 </span>
               ) : undefined

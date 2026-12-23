@@ -56,21 +56,36 @@ export const LogoMark: React.FC<{ size?: number; tone?: 'auto' | 'light'; classN
   </svg>
 );
 
+/**
+ * Mark + name. A `suffix` (the "Self-hosted" badge in the app rail) sits on its own line
+ * under the name, so the name never wraps.
+ */
 export const Logo: React.FC<{
   tone?: 'auto' | 'light';
   className?: string;
   suffix?: React.ReactNode;
-}> = ({ tone = 'auto', className, suffix }) => (
-  <span className={cn('inline-flex items-center gap-2.5', className)}>
-    <LogoMark tone={tone} />
+}> = ({ tone = 'auto', className, suffix }) => {
+  const name = (
     <span
       className={cn(
-        'text-[1.0625rem] font-bold tracking-[-0.02em]',
+        'whitespace-nowrap text-[1.0625rem] font-bold leading-tight tracking-[-0.02em]',
         tone === 'light' ? 'text-rail-fg' : 'text-ink'
       )}
     >
       Vibe Message
     </span>
-    {suffix}
-  </span>
-);
+  );
+  return (
+    <span className={cn('inline-flex items-center gap-2.5', className)}>
+      <LogoMark tone={tone} />
+      {suffix ? (
+        <span className="flex flex-col items-start gap-1">
+          {name}
+          {suffix}
+        </span>
+      ) : (
+        name
+      )}
+    </span>
+  );
+};
