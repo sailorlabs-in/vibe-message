@@ -6,6 +6,7 @@ import {
   clearSessionHint,
   hasSessionHint,
   removeLegacyToken,
+  runSignOutTasks,
   setSessionHint,
 } from '@/utils/session';
 import type { User, AuthResponse } from '@/types';
@@ -104,11 +105,13 @@ export const getCurrentUser = createAsyncThunk<User, void, { rejectValue: AuthRe
 );
 
 /**
- * Signs out: POST /auth/logout clears the cookies (its errors are ignored, the local session
- * ends either way), then the user is cleared and `store.ts` resets the API cache.
+ * Signs out: runs the `beforeSignOut` tasks (this browser stops receiving the account's push
+ * notifications), then POST /auth/logout clears the cookies (its errors are ignored, the local
+ * session ends either way), then the user is cleared and `store.ts` resets the API cache.
  */
 export const logoutUser = createAsyncThunk('auth/logout', async () => {
   try {
+    await runSignOutTasks();
     await api.post('/auth/logout');
   } catch {
     // Signed out locally regardless.

@@ -5,8 +5,8 @@ import toast from 'react-hot-toast';
 import { useAppSelector } from '@/store/store';
 import { useLazyGetInternalAppCredentialsQuery } from '@/store/api';
 import { API_BASE_URL } from '@/constants/config';
-import { RiCloseLine } from '@remixicon/react';
-import { NotificationCard } from '@/components/ui/NotificationCard';
+import { beforeSignOut } from '@/utils/session';
+import { PushToast } from '../components/PushToast';
 
 const NOTIFICATION_STORAGE_KEY = 'admin-notification-registered';
 
@@ -119,11 +119,15 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
         // you would completely omit the `baseUrl`. The SDK defaults to production automatically:
 
         // import { initNotificationClient } from "vibe-message";
-        const client = initNotificationClient({
-          baseUrl: API_BASE_URL,
-          appId: appId, // Real keys passed here for testing
-          publicKey: publicKey,
-        });
+        // One client per page: every client adds its own service-worker listener, so a
+        // second one would show each foreground push twice.
+        const client =
+          clientRef.current ??
+          initNotificationClient({
+            baseUrl: API_BASE_URL,
+            appId: appId, // Real keys passed here for testing
+            publicKey: publicKey,
+          });
         clientRef.current = client;
 
         // ------------------------------------
@@ -132,32 +136,13 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
         client.onMessage((payload: any) => {
           toast.custom(
             (t) => (
-              <div
-                className={`pointer-events-auto w-[22rem] max-w-[calc(100vw-2rem)] ${t.visible ? 'opacity-100' : 'opacity-0'} transition-opacity duration-200`}
-              >
-                <NotificationCard
-                  title={payload.title || 'New notification'}
-                  body={payload.body}
-                  icon={payload.icon}
-                  appName="Vibe Message"
-                  time="now"
-                  unread
-                  trailing={
-                    <button
-                      type="button"
-                      aria-label="Dismiss"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        toast.remove(t.id);
-                      }}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-control text-ink-muted hover:bg-raised hover:text-ink"
-                    >
-                      <RiCloseLine size={18} />
-                    </button>
-                  }
-                />
-              </div>
+              <PushToast
+                toastId={t.id}
+                visible={t.visible}
+                title={payload.title || 'New notification'}
+                body={payload.body}
+                icon={payload.icon}
+              />
             ),
             {
               duration: 5000,
@@ -249,6 +234,42 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
       console.log('[NotificationContext] Device unregistered successfully');
     } catch (error: any) {
       console.error('Failed to unregister device:', error);
+    }
+  }, [user]);
+
+  // Signing out removes this browser from the account's notifications, so the next person
+  // who signs in here does not also receive them. Runs before the session cookies are cleared.
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
+    const email = user.email;
+    return beforeSignOut(async () => {
+      const client = clientRef.current;
+      if (!client) {
+        return;
+      }
+      try {
+        await client.unregisterDevice(email);
+      } catch (error) {
+        console.error('Failed to unregister device on sign out:', error);
+      }
+      clientRef.current = null;
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem(NOTIFICATION_STORAGE_KEY);
+      }
+    });
+  }, [user]);
+
+  // After a sign-out, the next sign-in in this tab registers again.
+  const hadUserRef = useRef(false);
+  useEffect(() => {
+    if (user) {
+      hadUserRef.current = true;
+    } else if (hadUserRef.current) {
+      hadUserRef.current = false;
+      initializedRef.current = false;
+      setIsRegistered(false);
     }
   }, [user]);
 
