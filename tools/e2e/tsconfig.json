@@ -1,0 +1,26 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "emitDeclarationOnly": false,
+    "noEmit": true,
+    "target": "es2021",
+    "esModuleInterop": true,
+    "allowJs": true,
+    "types": ["node", "jest"],
+    "baseUrl": "../..",
+    "paths": {
+      "@vibe-message/common": ["libs/common/src/index.ts"],
+      "@vibe-message/config": ["libs/config/src/index.ts"],
+      "@vibe-message/logger": ["libs/logger/src/index.ts"],
+      "@vibe-message/shared-constants": ["libs/shared-constants/src/index.ts"],
+      "@vibe-message/queues": ["libs/modules/queues/src/index.ts"],
+      "@vibe-message/redis": ["libs/modules/redis/src/index.ts"],
+      "@vibe-message/web-push": ["libs/modules/web-push/src/index.ts"],
+      "@vibe-message/database": ["libs/persistence/database/src/index.ts"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.js"]
+}

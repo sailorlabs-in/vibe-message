@@ -16,8 +16,8 @@ export interface User {
   updated_at: string;
 }
 
+/** `data` of POST /auth/login and /auth/signup. The session itself arrives as httpOnly cookies. */
 export interface AuthResponse {
-  token: string;
   user: User;
 }
 

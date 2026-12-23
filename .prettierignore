@@ -1,9 +1,11 @@
+# Add files here to ignore them from prettier formatting
 node_modules
-dist
+**/dist
 build
 .next
 coverage
-.nx
+/.nx/cache
+/.nx/workspace-data
 out
 tmp
 package-lock.json
@@ -11,3 +13,11 @@ pnpm-lock.yaml
 yarn.lock
 *.min.js
 *.min.css
+apps/server
+k8s
+selfhosted
+next-env.d.ts
+**/solar-icons-data.json
+.agents
+.agent
+.claude

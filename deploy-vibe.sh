@@ -26,17 +26,20 @@ kubectl wait --namespace ingress-nginx \
   --selector=app.kubernetes.io/component=controller \
   --timeout=90s || echo "Ingress controller may take longer to be fully ready."
 
-# Setup Secrets from .env
-ENV_FILE="apps/server/.env"
-if [ ! -f "$ENV_FILE" ]; then
-    echo "Wait, checking root .env..."
-    if [ -f ".env" ]; then
-        ENV_FILE=".env"
-    else
-        echo "Error: .env file does not exist in apps/server/ or root. Please create it first."
-        exit 1
+# Setup Secrets from the root .env (one .env for gateway + worker).
+# apps/server/.env is still accepted for older checkouts.
+ENV_FILE=""
+for candidate in ".env" "apps/gateway/.env" "apps/server/.env"; do
+    if [ -f "$candidate" ]; then
+        ENV_FILE="$candidate"
+        break
     fi
+done
+if [ -z "$ENV_FILE" ]; then
+    echo "Error: .env file does not exist at the repository root. Please create it first (see .env.example)."
+    exit 1
 fi
+echo "Using environment file: $ENV_FILE"
 
 # The database might be running on the host machine. If DATABASE_URL uses localhost/127.0.0.1, it needs to use the host IP
 echo "Extracting host IP for Kubernetes pods to reach host database..."
@@ -48,8 +51,7 @@ fi
 
 echo "Creating backend-secret for Kubernetes..."
 cp "$ENV_FILE" .env.k8s
-sed -i "s/localhost/$HOST_IP/g" .env.k8s
-sed -i "s/127.0.0.1/$HOST_IP/g" .env.k8s
+sed -i -E "/^(DATABASE_URL|REDIS_HOST|REDIS_URL)=/ { s/localhost/$HOST_IP/g; s/127\.0\.0\.1/$HOST_IP/g; }" .env.k8s
 
 kubectl apply -f k8s/namespace.yaml
 
@@ -80,17 +82,20 @@ rm .env.k8s
 
 echo "Building Docker images..."
 docker build -f ./apps/frontend/Dockerfile -t local/frontend:latest .
-docker build -f ./apps/server/Dockerfile -t local/server:latest .
+docker build -f ./apps/gateway/Dockerfile -t local/server:latest .
+docker build -f ./apps/worker-service/Dockerfile -t local/worker:latest .
 docker build -f ./apps/notification-demo/Dockerfile -t local/demo:latest .
 
 echo "Loading docker images into KIND cluster..."
 kind load docker-image local/frontend:latest --name $CLUSTER_NAME
 kind load docker-image local/server:latest --name $CLUSTER_NAME
+kind load docker-image local/worker:latest --name $CLUSTER_NAME
 kind load docker-image local/demo:latest --name $CLUSTER_NAME
 
 echo "Applying Kubernetes manifests (excluding DB)..."
 kubectl apply -f k8s/backend-service.yaml
 kubectl apply -f k8s/backend-deployment.yaml
+kubectl apply -f k8s/worker-deployment.yaml
 
 kubectl apply -f k8s/frontend-service.yaml
 kubectl apply -f k8s/frontend-deployment.yaml
@@ -120,4 +125,5 @@ echo "Run 'kubectl get pods -n message-app -w' to monitor the startup."
 echo "Once running, access the apps at:"
 echo "- Frontend: http://localhost:3400/"
 echo "- Backend:  http://localhost:3400/api/"
+echo "- Worker:   in-cluster only (deployment/worker, GET /health on 3201)"
 echo "- Demo:     http://localhost:3400/demo-app/"

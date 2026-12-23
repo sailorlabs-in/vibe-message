@@ -1,0 +1,36 @@
+{
+  "name": "@vibe-message/notification-demo",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/notification-demo",
+  "projectType": "application",
+  "tags": ["type:app"],
+  "targets": {
+    "build": {
+      "dependsOn": ["^build"],
+      "executor": "nx:run-commands",
+      "outputs": ["{projectRoot}/.next"],
+      "options": {
+        "command": "npx cross-env NODE_ENV=production npx next build",
+        "cwd": "apps/notification-demo"
+      }
+    },
+    "serve": {
+      "dependsOn": ["^build"],
+      "executor": "nx:run-commands",
+      "continuous": true,
+      "options": {
+        "command": "next dev -p 3202",
+        "cwd": "apps/notification-demo"
+      }
+    },
+    "start": {
+      "dependsOn": ["build"],
+      "executor": "nx:run-commands",
+      "continuous": true,
+      "options": {
+        "command": "next start -p 3202",
+        "cwd": "apps/notification-demo"
+      }
+    }
+  }
+}

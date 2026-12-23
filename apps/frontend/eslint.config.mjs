@@ -1,0 +1,17 @@
+import nx from '@nx/eslint-plugin';
+import baseConfig from '../../eslint.config.mjs';
+
+export default [
+  ...nx.configs['flat/react-typescript'],
+  ...baseConfig,
+  {
+    ignores: ['dist/**/*', '**/out-tsc', 'public/**/*'],
+  },
+  {
+    // nx flat/react-typescript may re-enable import ordering rules.
+    rules: {
+      'import/order': 'off',
+      'import/newline-after-import': 'off',
+    },
+  },
+];

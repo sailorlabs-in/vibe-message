@@ -75,8 +75,10 @@ web_modules/
 # dotenv environment variables file
 .env
 .env.test
+.env.prod
 .env.production
 .env.local
+.env.*.local
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache
@@ -89,6 +91,8 @@ out
 # Nuxt.js build / generate output
 .nuxt
 dist
+**/dist
+out-tsc
 
 # Gatsby files
 .cache/
@@ -136,12 +140,28 @@ dist
 
 # IDEs
 .idea
-.vscode
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
+
+
+# agent skills
 .agent
 .agents
-skills-lock.json
+
+# Claude Code
+.claude/worktrees
+.claude/settings.local.json
+
+# Test output
+test-output
+
+# Legacy single-server app (replaced by apps/gateway + apps/worker-service)
+apps/server/

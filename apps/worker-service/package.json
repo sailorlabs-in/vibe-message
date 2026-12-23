@@ -1,0 +1,28 @@
+{
+  "name": "@vibe-message/worker-service",
+  "version": "0.0.1",
+  "private": true,
+  "dependencies": {
+    "@nestjs/bullmq": "^11.0.5",
+    "@nestjs/common": "^11.1.19",
+    "@nestjs/config": "^4.0.4",
+    "@nestjs/core": "^11.1.19",
+    "@nestjs/platform-express": "^11.1.19",
+    "@nestjs/typeorm": "^11.0.1",
+    "bullmq": "^6.3.6",
+    "dotenv": "^16.3.1",
+    "ejs": "^3.1.10",
+    "nestjs-pino": "^4.0.0",
+    "nodemailer": "^8.0.9",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "tslib": "^2.3.0",
+    "typeorm": "^0.3.28",
+    "vibe-message": "^1.1.6"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "^11.2.9",
+    "@types/ejs": "^3.1.5",
+    "@types/nodemailer": "^8.0.0"
+  }
+}

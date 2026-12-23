@@ -1,0 +1,252 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * "Dispatch" theme. Colours are RGB triplets consumed by tailwind.config.js tokens
+ * (bg-canvas, text-ink, bg-primary, text-signal-ink ...). See DESIGN.md.
+ */
+@layer base {
+  :root {
+    --c-canvas: 244 245 241; /* fog */
+    --c-surface: 255 255 255;
+    --c-raised: 236 238 232;
+    --c-line: 222 225 217;
+    --c-line-strong: 196 201 191;
+
+    --c-ink: 19 32 58; /* ink navy #13203A */
+    --c-ink-soft: 71 82 105;
+    --c-ink-muted: 118 128 146;
+
+    --c-primary: 47 84 235; /* cobalt #2F54EB */
+    --c-primary-hover: 33 66 204;
+    --c-primary-soft: 228 233 253;
+    --c-primary-fg: 255 255 255;
+
+    --c-signal: 255 176 32; /* amber #FFB020 */
+    --c-signal-soft: 255 240 207;
+    --c-signal-ink: 150 92 0;
+
+    --c-ok: 31 157 107; /* delivered #1F9D6B */
+    --c-ok-soft: 220 243 232;
+    --c-bad: 214 69 69; /* failed #D64545 */
+    --c-bad-soft: 251 228 226;
+
+    --c-rail: 19 32 58;
+    --c-rail-fg: 236 240 247;
+    --c-rail-muted: 146 160 186;
+    --c-rail-hover: 33 48 80;
+    --c-rail-line: 40 55 88;
+
+    --c-shadow: 19 32 58;
+    color-scheme: light;
+  }
+
+  .dark {
+    --c-canvas: 12 19 34; /* deep navy, not black */
+    --c-surface: 18 27 46;
+    --c-raised: 25 36 59;
+    --c-line: 35 48 74;
+    --c-line-strong: 52 68 99;
+
+    --c-ink: 232 236 243;
+    --c-ink-soft: 172 182 200;
+    --c-ink-muted: 128 140 163;
+
+    --c-primary: 110 139 255;
+    --c-primary-hover: 140 163 255;
+    --c-primary-soft: 30 42 82;
+    --c-primary-fg: 9 15 30;
+
+    --c-signal: 255 186 58;
+    --c-signal-soft: 58 44 16;
+    --c-signal-ink: 255 200 96;
+
+    --c-ok: 64 196 140;
+    --c-ok-soft: 16 52 42;
+    --c-bad: 240 110 104;
+    --c-bad-soft: 64 24 28;
+
+    --c-rail: 8 13 25;
+    --c-rail-fg: 232 236 243;
+    --c-rail-muted: 128 140 163;
+    --c-rail-hover: 22 32 54;
+    --c-rail-line: 28 39 62;
+
+    --c-shadow: 0 0 0;
+    color-scheme: dark;
+  }
+
+  /* Self-hosted (enterprise) installs swap cobalt for a deep teal so the two are never confused. */
+  .self-hosted {
+    --c-primary: 14 128 114;
+    --c-primary-hover: 10 104 93;
+    --c-primary-soft: 214 240 235;
+    --c-rail: 12 44 44;
+    --c-rail-hover: 22 64 63;
+    --c-rail-line: 30 74 72;
+  }
+  .self-hosted.dark,
+  .dark .self-hosted {
+    --c-primary: 64 196 176;
+    --c-primary-hover: 98 214 196;
+    --c-primary-soft: 14 52 50;
+    --c-primary-fg: 6 22 22;
+    --c-rail: 6 22 24;
+    --c-rail-hover: 14 40 42;
+    --c-rail-line: 20 50 50;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    @apply bg-canvas font-sans text-base text-ink antialiased;
+    font-feature-settings: 'ss01', 'ss03';
+  }
+
+  *,
+  ::before,
+  ::after {
+    border-color: rgb(var(--c-line));
+  }
+
+  ::selection {
+    background: rgb(var(--c-signal) / 0.45);
+    color: rgb(var(--c-ink));
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--c-primary));
+    outline-offset: 2px;
+  }
+
+  code,
+  kbd,
+  pre,
+  samp {
+    @apply font-mono;
+    font-size: 0.92em;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply text-ink;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  input[type='number']::-webkit-inner-spin-button {
+    opacity: 0.4;
+  }
+}
+
+@layer components {
+  /* Long-form text (docs, legal). Keeps lines under ~75 characters. */
+  .prose-dispatch {
+    @apply max-w-prose text-base text-ink-soft;
+  }
+  .prose-dispatch h2 {
+    @apply mb-3 mt-12 text-2xl font-extrabold text-ink;
+  }
+  .prose-dispatch h3 {
+    @apply mb-2 mt-8 text-lg font-bold text-ink;
+  }
+  .prose-dispatch p,
+  .prose-dispatch ul,
+  .prose-dispatch ol {
+    @apply mb-4;
+  }
+  .prose-dispatch ul {
+    @apply list-disc pl-5;
+  }
+  .prose-dispatch ol {
+    @apply list-decimal pl-5;
+  }
+  .prose-dispatch li {
+    @apply mb-1.5;
+  }
+  .prose-dispatch a {
+    @apply font-medium text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary;
+  }
+  .prose-dispatch :not(pre) > code {
+    @apply rounded bg-raised px-1.5 py-0.5 text-[0.85em] text-ink;
+  }
+  .prose-dispatch strong {
+    @apply font-semibold text-ink;
+  }
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--c-line-strong)) transparent;
+  }
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Syntax colours for CodeBlock (always dark ink, see components/ui/highlight.ts).
+   Outside @layer on purpose: the class names are built at runtime (`tk-${type}`),
+   so Tailwind would purge them from a layer. */
+.tk-keyword {
+  color: #a5b4ff;
+}
+.tk-string {
+  color: #7ddbab;
+}
+.tk-number,
+.tk-constant {
+  color: #ffbf69;
+}
+.tk-type,
+.tk-variable {
+  color: #7fe0d6;
+}
+.tk-function {
+  color: #8cc8ff;
+}
+.tk-property {
+  color: #d4dcea;
+}
+.tk-tag {
+  color: #ff9fb5;
+}
+.tk-attr {
+  color: #ffcf8a;
+}
+.tk-operator {
+  color: #93a1bc;
+}
+.tk-punct {
+  color: #6f7d99;
+}
+.tk-comment {
+  color: #7584a0;
+  font-style: italic;
+}

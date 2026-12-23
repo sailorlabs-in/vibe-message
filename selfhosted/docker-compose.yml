@@ -1,50 +1,133 @@
-version: '3.8'
+# =============================================================
+# Vibe Message — self-hosted enterprise edition.
+#
+#   cp .env.sample .env   # then set ENTERPRISE_KEY
+#   docker compose up -d
+#
+# Two backend containers share one configuration:
+#   - vibe-message-selfhosted:        gateway (HTTP API + web console)
+#   - vibe-message-selfhosted-worker: queue worker (push delivery,
+#     scheduler, HTTP cron, mail)
+# =============================================================
+
+# Configuration shared by the gateway and the worker
+x-backend-env: &backend-env
+  NODE_ENV: production
+  IS_SELF_HOSTED: 'true'
+  ENTERPRISE_KEY: ${ENTERPRISE_KEY:-}
+
+  # Use host.docker.internal to contact the main validation server
+  VIBE_MAIN_SERVER_URL: ${VIBE_MAIN_SERVER_URL:-https://vibemessage.sailorlabs.in/api}
+
+  # Database connection (falls back to local container name if empty).
+  # Migrations run automatically on boot.
+  DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgres_secret123@postgres-selfhosted:5432/vibe_message}
+  DB_SYNCHRONIZE: 'false'
+
+  # Caching connection (falls back to local container name if empty)
+  REDIS_HOST: ${REDIS_HOST:-redis-selfhosted}
+  REDIS_PORT: ${REDIS_PORT:-6379}
+  REDIS_URL: ${REDIS_URL:-}
+  REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+  REDIS_TLS: ${REDIS_TLS:-false}
+
+  JWT_SECRET: ${JWT_SECRET:-change-this-to-a-secure-key-in-production}
+  # Set to true when the console is served over https (session cookies get the Secure flag)
+  COOKIE_SECURE: ${COOKIE_SECURE:-}
+  # Optional RSA key pair for passwords in transit; unset = generated once and kept in Redis
+  RSA_PRIVATE_KEY: ${RSA_PRIVATE_KEY:-}
+  RSA_PUBLIC_KEY: ${RSA_PUBLIC_KEY:-}
+  # Encrypts stored notification payloads: gateway and worker must share it
+  VIBE_SYSTEM_KEY: ${VIBE_SYSTEM_KEY:-vibe_sys_k9x2m4p7q1w8e3r5t6y0u2i4o8p1a3s5}
+
+  # Super Admin (created on initial launch)
+  SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-vibemessageadmin@sailorlabs.in}
+  SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-VibeMessageAdmin@123}
+  SUPER_ADMIN_NAME: ${SUPER_ADMIN_NAME:-Super Admin}
+
+  # Subject/contact info and optional persistent keys for VAPID. When empty,
+  # the first container to boot generates a pair and shares it through Redis.
+  VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+  VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+  VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@example.com}
+
+  # The worker sends internal (admin) notifications through the gateway
+  NOTIFICATION_URL: ${NOTIFICATION_URL:-http://vibe-message-selfhosted:${PORT:-5000}/api}
+
+  # Optional SMTP (otherwise the settings saved in the console are used)
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  SMTP_FROM: ${SMTP_FROM:-}
+
+  # Logging, rate limiting and worker tuning
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  THROTTLE_TTL: ${THROTTLE_TTL:-60}
+  THROTTLE_LIMIT: ${THROTTLE_LIMIT:-100}
+  PUSH_WORKER_CONCURRENCY: ${PUSH_WORKER_CONCURRENCY:-5}
+
+  # Swagger basic auth (leave SWAGGER_PASS empty to disable /docs access)
+  SWAGGER_USER: ${SWAGGER_USER:-swagger-admin}
+  SWAGGER_PASS: ${SWAGGER_PASS:-}
+
+  # Internal admin notifications app
+  ADMIN_APP_ID: ${ADMIN_APP_ID:-vibe_admin_app_id}
+  ADMIN_SECRET_KEY: ${ADMIN_SECRET_KEY:-}
+  ADMIN_PUBLIC_KEY: ${ADMIN_PUBLIC_KEY:-}
+
+  # Browser origins and public console URL (used in email links)
+  FRONTEND_URL: ${FRONTEND_URL:-}
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
 
 services:
   vibe-message-selfhosted:
     image: sailorlabs/vibe-message-selfhosted:latest
     build:
       context: ..
-      dockerfile: apps/server/Dockerfile
+      dockerfile: apps/gateway/Dockerfile
     container_name: vibe-selfhosted-server
     ports:
-      - "5001:${PORT:-5000}"
+      - '5001:${PORT:-5000}'
     environment:
-      - NODE_ENV=production
-      - PORT=${PORT:-5000}
-      - IS_SELF_HOSTED=true
-      - ENTERPRISE_KEY=${ENTERPRISE_KEY}
-      
-      # Use host.docker.internal to contact the main validation server
-      - VIBE_MAIN_SERVER_URL=${VIBE_MAIN_SERVER_URL:-https://vibemessage.sailorlabs.in/api}
-      
-      # Database connection (falls back to local container name if empty)
-      - DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres_secret123@postgres-selfhosted:5432/vibe_message}
-      
-      # Caching connection (falls back to local container name if empty)
-      - REDIS_HOST=${REDIS_HOST:-redis-selfhosted}
-      - REDIS_PORT=${REDIS_PORT:-6379}
-      
-      - JWT_SECRET=${JWT_SECRET:-change-this-to-a-secure-key-in-production}
-      
-      # Super Admin (created on initial launch)
-      - SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL:-vibemessageadmin@sailorlabs.in}
-      - SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD:-VibeMessageAdmin@123}
-      - SUPER_ADMIN_NAME=${SUPER_ADMIN_NAME:-Super Admin}
-      
-      # Subject/contact info and optional persistent keys for VAPID
-      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
-      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
-      - VAPID_SUBJECT=${VAPID_SUBJECT:-mailto:admin@example.com}
-      
-      - ALLOWED_ORIGINS=*
+      <<: *backend-env
+      PORT: ${PORT:-5000}
+      GATEWAY_PORT: ${PORT:-5000}
     depends_on:
       postgres-selfhosted:
         condition: service_healthy
       redis-selfhosted:
         condition: service_started
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - 'host.docker.internal:host-gateway'
+    restart: always
+
+  vibe-message-selfhosted-worker:
+    image: sailorlabs/vibe-message-selfhosted-worker:latest
+    build:
+      context: ..
+      dockerfile: apps/worker-service/Dockerfile
+    container_name: vibe-selfhosted-worker
+    environment:
+      <<: *backend-env
+      WORKER_PORT: 3201
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3201/health >/dev/null || exit 1']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      postgres-selfhosted:
+        condition: service_healthy
+      redis-selfhosted:
+        condition: service_started
+      # The gateway runs the database migrations on first boot
+      vibe-message-selfhosted:
+        condition: service_started
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     restart: always
 
   postgres-selfhosted:
@@ -55,11 +138,11 @@ services:
       - POSTGRES_PASSWORD=postgres_secret123
       - POSTGRES_DB=vibe_message
     ports:
-      - "5433:5432"
+      - '5433:5432'
     volumes:
       - postgres_selfhosted_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d vibe_message"]
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d vibe_message']
       interval: 5s
       timeout: 5s
       retries: 5
@@ -69,7 +152,7 @@ services:
     image: redis:7-alpine
     container_name: vibe-redis-selfhosted
     ports:
-      - "6380:6379"
+      - '6380:6379'
     volumes:
       - redis_selfhosted_data:/data
     restart: always

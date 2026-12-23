@@ -1,0 +1,9 @@
+{
+  "name": "@vibe-message/database",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/persistence/database/src",
+  "projectType": "library",
+  "tags": ["type:infra"],
+  "// targets": "to see all targets run: nx show project @vibe-message/database --web",
+  "targets": {}
+}

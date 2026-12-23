@@ -1,10 +1,48 @@
-node_modules/
-.git/
-.nx/
-dist/
-.next/
+# Dependencies (each image installs its own via npm ci)
+node_modules
+**/node_modules
+
+# Build outputs
+dist
+**/dist
+**/.next
+**/out
+coverage
+**/coverage
+
+# Legacy backend folder (replaced by apps/gateway + apps/worker-service)
+apps/server
+
+# Git & editor
+.git
+.gitignore
+.github
+.vscode
+.idea
+.editorconfig
+
+# Nx cache
+.nx/cache
+.nx/workspace-data
+
+# Env files (injected at runtime via docker-compose / k8s secrets).
+# apps/frontend/.env and apps/notification-demo/.env stay in the context:
+# their VITE_* / NEXT_PUBLIC_* values are baked in at build time.
+.env
+.env.local
+.env.test
+.env.*.local
+selfhosted/.env
+
+# Deployment manifests, tests, docs & misc
+k8s
+kubernetes
+selfhosted
+docker-compose.yml
+tools/e2e
+apps/*/test
 *.log
-kubernetes/
-k8s/
 README.md
 DEPLOYMENT.md
+SELF_HOSTING.md
+ai_implementation_plans

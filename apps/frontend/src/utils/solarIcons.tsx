@@ -1,5 +1,6 @@
 import React from 'react';
-import { addIcon, Icon as IconifyIcon, IconProps as IconifyProps } from '@iconify/react';
+import type { IconProps as IconifyProps } from '@iconify/react';
+import { addIcon, Icon as IconifyIcon } from '@iconify/react';
 import solarData from './solar-icons-data.json';
 
 // Pre-registered offline Solar icon definitions from @iconify-json/solar
@@ -51,8 +52,8 @@ export const SOLAR_PRESETS = [
  */
 export const renderSolarOrCustom = (
   value: string | undefined | null,
-  fallbackIcon: string = 'solar:bell-bing-bold',
-  className: string = 'w-6 h-6'
+  fallbackIcon = 'solar:bell-bing-bold',
+  className = 'w-6 h-6'
 ): React.ReactNode => {
   const val = value?.trim();
   if (!val) {
