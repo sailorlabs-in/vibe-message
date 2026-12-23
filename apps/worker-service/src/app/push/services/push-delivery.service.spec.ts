@@ -155,6 +155,33 @@ describe('PushDeliveryService', () => {
     });
   });
 
+  it('sends once per browser when several users registered the same subscription', async () => {
+    const shared = (id: number, user: string, updatedAt: string) => ({
+      ...mockDeviceToken,
+      id,
+      external_user_id: user,
+      updated_at: new Date(updatedAt),
+    });
+    deviceQb.getMany.mockResolvedValueOnce([
+      shared(30, 'first@example.com', '2026-12-23T03:49:50Z'),
+      shared(31, 'second@example.com', '2026-12-23T03:51:35Z'),
+      {
+        ...mockDeviceToken,
+        id: 32,
+        subscription_json: JSON.stringify({ endpoint: 'https://push.example.com/other', keys: {} }),
+      },
+    ]);
+
+    const res = await service.executePushDelivery(1, 10);
+
+    expect(res).toEqual({ sent: 2, failed: 0 });
+    expect(mockWebPushService.sendNotification).toHaveBeenCalledTimes(2);
+    const loggedDevices = mockNotificationLogRepo.create.mock.calls.map(
+      ([dto]) => dto.device_token_id
+    );
+    expect(loggedDevices.sort()).toEqual([31, 32]);
+  });
+
   it('retries a transient server error (status 500) and then succeeds', async () => {
     const retryableErr: any = new Error('Server error');
     retryableErr.statusCode = 500;

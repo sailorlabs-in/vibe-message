@@ -37,6 +37,30 @@ export const announceSessionExpired = (): void => {
   }
 };
 
+type SignOutTask = () => Promise<void>;
+const signOutTasks = new Set<SignOutTask>();
+/** How long sign-out waits for cleanup tasks before ending the session anyway. */
+const SIGN_OUT_TASK_TIMEOUT_MS = 2000;
+
+/**
+ * Registers work that must run while the user is still signed in, right before an explicit
+ * sign-out (for example removing this browser from the dashboard's push notifications).
+ * Returns the unregister function.
+ */
+export const beforeSignOut = (task: SignOutTask): (() => void) => {
+  signOutTasks.add(task);
+  return () => signOutTasks.delete(task);
+};
+
+/** Runs every {@link beforeSignOut} task; failures and slow tasks never block signing out. */
+export const runSignOutTasks = async (): Promise<void> => {
+  if (signOutTasks.size === 0) {
+    return;
+  }
+  const tasks = Promise.allSettled([...signOutTasks].map((task) => task()));
+  await Promise.race([tasks, new Promise((r) => setTimeout(r, SIGN_OUT_TASK_TIMEOUT_MS))]);
+};
+
 /** Subscribes to {@link SESSION_EXPIRED_EVENT}; returns the unsubscribe function. */
 export const onSessionExpired = (listener: () => void): (() => void) => {
   window.addEventListener(SESSION_EXPIRED_EVENT, listener);
