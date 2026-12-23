@@ -203,7 +203,16 @@ const DAYS_MAP: Record<string, string> = {
   '7': 'Sunday',
 };
 
-export function describeCron(expression: string): string {
+/**
+ * Human-readable schedule. Times are shown in `timezone` (defaults to UTC, which is what
+ * the worker uses when a job has no timezone).
+ */
+export function describeCron(expression: string, timezone = 'UTC'): string {
+  const text = describeCronUtc(expression);
+  return timezone && timezone !== 'UTC' ? text.replace(/\bUTC\b/g, timezone) : text;
+}
+
+function describeCronUtc(expression: string): string {
   if (!expression) {
     return '';
   }

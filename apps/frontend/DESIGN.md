@@ -28,10 +28,12 @@ Status colour is semantic only: amber = waiting/in flight, green = done, red = f
 
 ## Type
 
-One family: **Schibsted Grotesk** (`font-sans`) for everything; **Geist Mono** (`font-mono`) only for real code, keys, ids, cron expressions and endpoints.
+- **Geist** (`font-sans`): the whole UI and body text.
+- **Instrument Serif** (`font-display`, weight 400 only): large headlines on the landing and legal pages. Never in the app screens, never for body text, never italicised for emphasis.
+- **Geist Mono** (`font-mono`): only real code, keys, ids, cron expressions and endpoints.
 
 - Scale: `text-2xs` 12, `xs` 13, `sm` 14, `base` 16, `lg` 20, `xl` 25, `2xl` 31, `3xl` 39, `4xl` 49, `5xl` 61, `6xl` 76.
-- Page titles: `text-2xl sm:text-3xl font-extrabold`. Marketing headlines: `text-4xl`–`text-6xl font-extrabold` (tight tracking is built into the scale).
+- App page titles: `text-2xl sm:text-3xl font-extrabold` (Geist). Marketing headlines: `font-display font-normal tracking-[-0.01em]`, one step larger than a sans would be (`text-4xl sm:text-5xl` for sections, up to `lg:text-[5.25rem]` for the hero).
 - Body text `text-sm`/`text-base` in `text-ink-soft`. Keep lines under ~75 characters (`max-w-prose`).
 - Numbers in tables and stats: add `tabular`.
 

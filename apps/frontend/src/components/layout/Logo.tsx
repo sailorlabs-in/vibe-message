@@ -2,11 +2,13 @@ import React from 'react';
 import { cn } from '@/utils/cn';
 
 /**
- * Brand mark: an ink tile with a "V" fold (a sent message) and the amber unread dot.
- * `tone="light"` is for dark backgrounds (the app rail, code panels).
+ * Brand mark, redrawn flat from the original logo: a speech bubble carrying a paper
+ * plane, signal waves on the left and the unread badge on the top right.
+ * The bubble uses the primary colour, so self-hosted installs turn it teal automatically.
+ * `tone="light"` is for dark backgrounds (the app rail): only the badge ring changes.
  */
 export const LogoMark: React.FC<{ size?: number; tone?: 'auto' | 'light'; className?: string }> = ({
-  size = 28,
+  size = 30,
   tone = 'auto',
   className,
 }) => (
@@ -17,23 +19,40 @@ export const LogoMark: React.FC<{ size?: number; tone?: 'auto' | 'light'; classN
     aria-hidden
     className={cn('shrink-0', className)}
   >
-    <rect
-      x="1"
-      y="3"
-      width="27"
-      height="27"
-      rx="7"
-      className={tone === 'light' ? 'fill-[rgb(var(--c-rail-fg))]' : 'fill-[rgb(var(--c-ink))]'}
+    {/* signal waves */}
+    <path
+      d="M5.2 11.2a7.4 7.4 0 0 0 0 8.6"
+      fill="none"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      className="stroke-[rgb(var(--c-ok))]"
     />
     <path
-      d="M7.5 11.5 14.5 23l7-11.5"
+      d="M2.2 8.9a11.4 11.4 0 0 0 0 13.2"
       fill="none"
-      strokeWidth="3.2"
+      strokeWidth="1.9"
       strokeLinecap="round"
-      strokeLinejoin="round"
-      className={tone === 'light' ? 'stroke-[rgb(var(--c-rail))]' : 'stroke-[rgb(var(--c-canvas))]'}
+      className="stroke-[rgb(var(--c-ok)/0.55)]"
     />
-    <circle cx="26" cy="6" r="5" className="fill-[rgb(var(--c-signal))]" />
+    {/* bubble with tail */}
+    <path
+      d="M14 6.5h9a6 6 0 0 1 6 6v4.6a6 6 0 0 1-6 6h-7.3l-4.5 4.1c-.55.5-1.4.1-1.4-.64V22.7A6 6 0 0 1 8 17.1v-4.6a6 6 0 0 1 6-6Z"
+      className="fill-[rgb(var(--c-primary))]"
+    />
+    {/* paper plane */}
+    <path d="M12.6 14.9 24.4 10.3l-3.8 10.4-2.5-4z" fill="#fff" />
+    <path d="M18.1 16.7 24.4 10.3l-5.2 7.9z" fill="#fff" fillOpacity="0.62" />
+    {/* unread badge */}
+    <circle
+      cx="27.4"
+      cy="6.4"
+      r="4.1"
+      strokeWidth="1.8"
+      className={cn(
+        'fill-[rgb(var(--c-signal))]',
+        tone === 'light' ? 'stroke-[rgb(var(--c-rail))]' : 'stroke-[rgb(var(--c-canvas))]'
+      )}
+    />
   </svg>
 );
 
@@ -46,7 +65,7 @@ export const Logo: React.FC<{
     <LogoMark tone={tone} />
     <span
       className={cn(
-        'text-[1.0625rem] font-extrabold tracking-[-0.02em]',
+        'text-[1.0625rem] font-bold tracking-[-0.02em]',
         tone === 'light' ? 'text-rail-fg' : 'text-ink'
       )}
     >

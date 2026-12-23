@@ -1,27 +1,51 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import {
-  RiCloseLine,
-  RiRefreshLine,
-  RiTimeLine,
-  RiCheckboxCircleLine,
-  RiCloseCircleLine,
-  RiArrowDownSLine,
-  RiArrowRightSLine,
-} from '@remixicon/react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { RiHistoryLine, RiRefreshLine } from '@remixicon/react';
 import toast from 'react-hot-toast';
-import { cronJobService } from '@/features/cron-jobs/utils/cronJobService';
+import {
+  Badge,
+  Button,
+  Callout,
+  CopyButton,
+  DescriptionList,
+  EmptyState,
+  IconButton,
+  LoadingBlock,
+  Modal,
+  Table,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '@/components/ui';
+import { gsap, useGSAP, DUR, motion } from '@/lib/gsap';
+import { cn } from '@/utils/cn';
 import type { CronJob, CronJobLog } from '@/features/cron-jobs/types';
+import { cronJobService } from '@/features/cron-jobs/utils/cronJobService';
+import { readApiError } from '@/features/cron-jobs/utils/cronErrors';
+import { RunResultBadge, formatDateTime } from './CronJobBits';
+
+const LOG_LIMIT = 50;
 
 interface CronJobLogsModalProps {
-  isOpen: boolean;
+  open: boolean;
   onClose: () => void;
   job: CronJob | null;
 }
 
-export const CronJobLogsModal: React.FC<CronJobLogsModalProps> = ({ isOpen, onClose, job }) => {
+function prettyBody(body: string): string {
+  try {
+    return JSON.stringify(JSON.parse(body), null, 2);
+  } catch {
+    return body;
+  }
+}
+
+export const CronJobLogsModal: React.FC<CronJobLogsModalProps> = ({ open, onClose, job }) => {
   const [logs, setLogs] = useState<CronJobLog[]>([]);
   const [loading, setLoading] = useState(false);
-  const [expandedLogId, setExpandedLogId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const detail = useRef<HTMLDivElement>(null);
 
   const fetchLogs = useCallback(async () => {
     if (!job) {
@@ -29,198 +53,212 @@ export const CronJobLogsModal: React.FC<CronJobLogsModalProps> = ({ isOpen, onCl
     }
     setLoading(true);
     try {
-      const data = await cronJobService.getCronJobLogs(job.id, 50);
-      setLogs(data);
-    } catch (err: any) {
-      toast.error('Failed to load execution logs');
+      const data = await cronJobService.getCronJobLogs(job.id, LOG_LIMIT);
+      const list = Array.isArray(data) ? data : [];
+      setLogs(list);
+      setSelectedId((current) =>
+        current !== null && list.some((l) => l.id === current) ? current : (list[0]?.id ?? null)
+      );
+    } catch (err) {
+      const { message, canceled } = readApiError(err, 'Could not load the run history.');
+      if (!canceled) {
+        toast.error(message);
+      }
     } finally {
       setLoading(false);
     }
   }, [job]);
 
   useEffect(() => {
-    if (isOpen && job) {
+    if (open && job) {
+      setLogs([]);
+      setSelectedId(null);
       fetchLogs();
-      setExpandedLogId(null);
     }
-  }, [isOpen, job, fetchLogs]);
+  }, [open, job, fetchLogs]);
 
-  if (!isOpen || !job) {
-    return null;
-  }
-
-  const toggleExpand = (id: number) => {
-    setExpandedLogId(expandedLogId === id ? null : id);
-  };
-
-  const getStatusBadge = (log: CronJobLog) => {
-    const isSuccess = log.status === 'SUCCESS';
-    const code = log.status_code;
-
-    if (isSuccess) {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-theme-success/15 text-theme-success border border-theme-success/30">
-          <RiCheckboxCircleLine size={13} />
-          {code || 200} OK
-        </span>
+  // Switching runs swaps the detail pane: a short fade so the change is visible.
+  useGSAP(
+    () => {
+      if (!detail.current || selectedId === null || motion.reduced()) {
+        return;
+      }
+      gsap.fromTo(
+        detail.current,
+        { opacity: 0, y: 4 },
+        { opacity: 1, y: 0, duration: DUR.micro + 0.04 }
       );
-    }
+    },
+    { dependencies: [selectedId] }
+  );
 
-    return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-theme-error/15 text-theme-error border border-theme-error/30">
-        <RiCloseCircleLine size={13} />
-        {code && code > 0 ? `${code} ERR` : 'TIMEOUT / ERR'}
-      </span>
-    );
-  };
+  const selected = logs.find((l) => l.id === selectedId) ?? null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
-      <div className="bg-theme-bg-secondary border border-theme-border rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl my-8 flex flex-col max-h-[85vh]">
-        {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-theme-border flex-shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-theme-primary-500/10 text-theme-primary-500 flex items-center justify-center flex-shrink-0">
-              <RiTimeLine size={22} />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-lg font-bold text-theme-text-primary truncate">{job.title}</h3>
-                <span className="text-xs px-2 py-0.5 rounded-md font-mono font-bold bg-theme-bg-muted text-theme-text-secondary border border-theme-border">
-                  {job.method}
-                </span>
-              </div>
-              <p className="text-xs text-theme-text-secondary font-mono truncate max-w-lg mt-0.5">
-                {job.url}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <button
-              onClick={fetchLogs}
-              disabled={loading}
-              className="p-2 rounded-xl border border-theme-border text-theme-text-secondary hover:text-theme-text-primary hover:bg-theme-bg-muted transition-colors disabled:opacity-50"
-              title="Refresh logs"
-            >
-              <RiRefreshLine size={18} className={loading ? 'animate-spin' : ''} />
-            </button>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-xl text-theme-text-secondary hover:text-theme-text-primary hover:bg-theme-bg-muted transition-colors"
-            >
-              <RiCloseLine size={20} />
-            </button>
-          </div>
-        </div>
-
-        {/* Logs List */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-3">
-          {loading && (logs?.length ?? 0) === 0 ? (
-            <div className="py-16 text-center text-theme-text-secondary">
-              <div className="w-8 h-8 border-2 border-theme-primary-500/20 border-t-theme-primary-500 rounded-full animate-spin mx-auto mb-3" />
-              <p className="text-sm">Loading execution logs...</p>
-            </div>
-          ) : (logs?.length ?? 0) === 0 ? (
-            <div className="py-16 text-center text-theme-text-secondary">
-              <RiTimeLine size={36} className="mx-auto text-theme-text-muted mb-2" />
-              <p className="text-sm font-semibold text-theme-text-primary">
-                No executions recorded yet
-              </p>
-              <p className="text-xs text-theme-text-secondary mt-1">
-                Trigger a manual "Run Now" or wait for the next scheduled tick.
-              </p>
-            </div>
-          ) : (
-            (logs || []).map((log) => (
-              <div
-                key={log.id}
-                className="bg-theme-bg-primary border border-theme-border rounded-xl overflow-hidden transition-all"
-              >
-                {/* Summary Row */}
-                <div
-                  onClick={() => toggleExpand(log.id)}
-                  className="p-4 flex items-center justify-between gap-3 cursor-pointer hover:bg-theme-bg-muted/40 transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <button className="text-theme-text-secondary">
-                      {expandedLogId === log.id ? (
-                        <RiArrowDownSLine size={18} />
-                      ) : (
-                        <RiArrowRightSLine size={18} />
-                      )}
-                    </button>
-                    {getStatusBadge(log)}
-                    <span className="text-xs font-mono font-medium text-theme-text-secondary">
-                      {log.duration_ms}ms
-                    </span>
-                    {log.is_manual && (
-                      <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-theme-bg-muted text-theme-text-secondary">
-                        Manual Run
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="text-right flex-shrink-0">
-                    <span className="text-xs text-theme-text-secondary">
-                      {new Date(log.triggered_at).toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Expanded Details */}
-                {expandedLogId === log.id && (
-                  <div className="px-5 pb-5 pt-2 border-t border-theme-border/60 space-y-3 text-xs">
-                    {log.error_message && (
-                      <div className="p-3 bg-theme-error/10 border border-theme-error/20 rounded-lg text-theme-error font-mono">
-                        <span className="font-bold">Error:</span> {log.error_message}
-                      </div>
-                    )}
-
-                    {log.response_headers && (
-                      <div>
-                        <span className="font-semibold text-theme-text-secondary block mb-1">
-                          Response Headers:
-                        </span>
-                        <div className="p-2.5 bg-theme-bg-secondary rounded-lg font-mono text-[11px] max-h-32 overflow-y-auto space-y-0.5">
-                          {Object.entries(log.response_headers).map(([k, v]) => (
-                            <div key={k} className="text-theme-text-secondary">
-                              <span className="text-theme-primary-400">{k}:</span> {v}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {log.response_body ? (
-                      <div>
-                        <span className="font-semibold text-theme-text-secondary block mb-1">
-                          Response Body:
-                        </span>
-                        <pre className="p-3 bg-theme-bg-secondary rounded-lg font-mono text-[11px] text-theme-text-primary max-h-48 overflow-y-auto whitespace-pre-wrap break-all">
-                          {log.response_body}
-                        </pre>
-                      </div>
-                    ) : (
-                      <p className="text-theme-text-muted italic">No response body captured.</p>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="p-4 border-t border-theme-border flex justify-end flex-shrink-0">
-          <button
-            onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-theme-bg-muted hover:bg-theme-bg-muted/80 text-theme-text-primary text-xs font-semibold transition-colors"
-          >
-            Close
-          </button>
-        </div>
+    <Modal
+      open={open && !!job}
+      onClose={onClose}
+      size="xl"
+      title={job ? `Runs of ${job.title}` : 'Runs'}
+      description={
+        job && (
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="font-mono text-2xs font-semibold text-ink">{job.method}</span>
+            <span className="truncate font-mono text-xs">{job.url}</span>
+          </span>
+        )
+      }
+      bodyClassName="p-0"
+      footer={
+        <Button variant="secondary" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-2.5">
+        <p className="text-xs text-ink-muted">
+          Last {LOG_LIMIT} runs, newest first. Response bodies are cut at 2 KB.
+        </p>
+        <IconButton label="Refresh runs" size="sm" onClick={fetchLogs} disabled={loading}>
+          <RiRefreshLine size={16} className={cn(loading && 'animate-spin')} />
+        </IconButton>
       </div>
-    </div>
+
+      {loading && logs.length === 0 ? (
+        <LoadingBlock label="Loading runs" className="min-h-[16rem]" />
+      ) : logs.length === 0 ? (
+        <EmptyState
+          icon={<RiHistoryLine size={20} />}
+          title="No runs yet"
+          description="Use Run now, or wait for the next scheduled run. Each run shows up here."
+        />
+      ) : (
+        <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+          <div className="scrollbar-thin max-h-[22rem] overflow-y-auto border-b border-line lg:max-h-[60vh] lg:border-b-0 lg:border-r">
+            <Table>
+              <THead className="sticky top-0 z-[1] bg-surface">
+                <TR>
+                  <TH>Time</TH>
+                  <TH>Result</TH>
+                  <TH className="text-right">Duration</TH>
+                  <TH className="hidden sm:table-cell">Trigger</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {logs.map((log) => {
+                  const active = log.id === selectedId;
+                  return (
+                    <TR
+                      key={log.id}
+                      interactive
+                      tabIndex={0}
+                      aria-selected={active}
+                      onClick={() => setSelectedId(log.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedId(log.id);
+                        }
+                      }}
+                      className={cn(
+                        'outline-none focus-visible:bg-raised',
+                        active && 'bg-primary-soft/50 hover:bg-primary-soft/60'
+                      )}
+                    >
+                      <TD className="whitespace-nowrap text-xs text-ink-soft">
+                        {formatDateTime(log.triggered_at)}
+                      </TD>
+                      <TD>
+                        <RunResultBadge status={log.status} statusCode={log.status_code} />
+                      </TD>
+                      <TD className="tabular whitespace-nowrap text-right text-xs text-ink-soft">
+                        {log.duration_ms} ms
+                      </TD>
+                      <TD className="hidden text-xs text-ink-soft sm:table-cell">
+                        {log.is_manual ? 'Manual' : 'Schedule'}
+                      </TD>
+                    </TR>
+                  );
+                })}
+              </TBody>
+            </Table>
+          </div>
+
+          <div
+            ref={detail}
+            className="scrollbar-thin min-w-0 space-y-5 px-5 py-5 lg:max-h-[60vh] lg:overflow-y-auto"
+          >
+            {selected ? (
+              <RunDetail log={selected} />
+            ) : (
+              <p className="text-sm text-ink-muted">Select a run to see its response.</p>
+            )}
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+};
+
+const RunDetail: React.FC<{ log: CronJobLog }> = ({ log }) => {
+  const headers = log.response_headers ? Object.entries(log.response_headers) : [];
+  return (
+    <>
+      <DescriptionList
+        className="-mt-3"
+        items={[
+          {
+            label: 'Result',
+            value: <RunResultBadge status={log.status} statusCode={log.status_code} />,
+          },
+          {
+            label: 'Status code',
+            value: <span className="tabular font-mono">{log.status_code ?? 'None'}</span>,
+          },
+          { label: 'Duration', value: <span className="tabular">{log.duration_ms} ms</span> },
+          { label: 'Started', value: formatDateTime(log.triggered_at) },
+          {
+            label: 'Trigger',
+            value: log.is_manual ? <Badge tone="primary">Manual run</Badge> : <span>Schedule</span>,
+          },
+        ]}
+      />
+
+      {log.error_message && (
+        <Callout tone="bad" title="Error">
+          <span className="break-words font-mono text-xs">{log.error_message}</span>
+        </Callout>
+      )}
+
+      <section>
+        <h3 className="mb-2 text-sm font-bold text-ink">Response headers</h3>
+        {headers.length === 0 ? (
+          <p className="text-xs text-ink-muted">No headers captured.</p>
+        ) : (
+          <dl className="scrollbar-thin max-h-44 overflow-y-auto rounded-control bg-raised px-3 py-2 font-mono text-2xs leading-relaxed">
+            {headers.map(([k, v]) => (
+              <div key={k} className="flex gap-2">
+                <dt className="shrink-0 text-ink-soft">{k}:</dt>
+                <dd className="min-w-0 break-all text-ink">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </section>
+
+      <section>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-ink">Response body</h3>
+          {log.response_body && <CopyButton value={log.response_body} label="Copy body" />}
+        </div>
+        {log.response_body ? (
+          <pre className="scrollbar-thin max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-control bg-raised px-3 py-2.5 font-mono text-2xs leading-relaxed text-ink">
+            {prettyBody(log.response_body)}
+          </pre>
+        ) : (
+          <p className="text-xs text-ink-muted">No response body captured.</p>
+        )}
+      </section>
+    </>
   );
 };

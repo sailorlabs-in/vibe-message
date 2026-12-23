@@ -44,7 +44,9 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['"Schibsted Grotesk"', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        sans: ['Geist', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        // Landing and legal headlines only.
+        display: ['"Instrument Serif"', 'Georgia', 'Times New Roman', 'serif'],
         mono: ['"Geist Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
       fontSize: {

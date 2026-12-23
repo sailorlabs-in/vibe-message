@@ -60,7 +60,7 @@ export const MarketingLayout: React.FC = () => {
           <Link to="/" aria-label="Vibe Message home">
             <Logo />
           </Link>
-          <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
+          <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
             {navLinks.map((l) => (
               <NavLink
                 key={l.to}
@@ -84,7 +84,7 @@ export const MarketingLayout: React.FC = () => {
               GitHub
             </a>
           </nav>
-          <div className="ml-auto hidden items-center gap-2 md:flex">
+          <div className="ml-auto hidden items-center gap-2 lg:flex">
             <ThemeSwitcher />
             {user ? (
               <ButtonLink to="/dashboard" variant="ink" size="sm">
@@ -103,7 +103,7 @@ export const MarketingLayout: React.FC = () => {
           </div>
           <IconButton
             label={open ? 'Close menu' : 'Open menu'}
-            className="ml-auto md:hidden"
+            className="ml-auto lg:hidden"
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
           >
@@ -111,7 +111,7 @@ export const MarketingLayout: React.FC = () => {
           </IconButton>
         </div>
         {open && (
-          <div ref={drawer} className="border-t border-line bg-canvas px-4 pb-5 pt-2 md:hidden">
+          <div ref={drawer} className="border-t border-line bg-canvas px-4 pb-5 pt-2 lg:hidden">
             <nav aria-label="Mobile" className="flex flex-col">
               {navLinks.map((l) => (
                 <Link

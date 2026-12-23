@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Outlet } from 'react-router-dom';
 import { AuthProvider } from '@/context/AuthContext';
 import { ThemeProvider } from '@/context/ThemeContext';
@@ -9,83 +9,86 @@ import { MarketingLayout } from '@/components/layout/MarketingLayout';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { ScrollToTop } from '@/components/layout/RouteHelpers';
+import { LoadingBlock } from '@/components/ui';
 
-import LandingPage from '@/pages/LandingPage';
-import LoginPage from '@/pages/LoginPage';
-import SignupPage from '@/pages/SignupPage';
-import DocsPage from '@/pages/DocsPage';
-import DocRedirectPage from '@/pages/DocRedirectPage';
-import LicensePage from '@/pages/LicensePage';
-import TermsOfServicePage from '@/pages/TermsOfServicePage';
-import ForgotPasswordPage from '@/pages/ForgotPasswordPage';
-import ResetPasswordPage from '@/pages/ResetPasswordPage';
-import VerifyEmailPage from '@/pages/VerifyEmailPage';
-import PendingPage from '@/pages/PendingPage';
-import DashboardPage from '@/pages/DashboardPage';
-import AppsPage from '@/pages/AppsPage';
-import AppDetailsPage from '@/pages/AppDetailsPage';
-import CronJobsPage from '@/pages/CronJobsPage';
-import ProfilePage from '@/pages/ProfilePage';
-import UsersPage from '@/pages/UsersPage';
-import NotFoundPage from '@/pages/NotFoundPage';
+const LandingPage = lazy(() => import('@/pages/LandingPage'));
+const LoginPage = lazy(() => import('@/pages/LoginPage'));
+const SignupPage = lazy(() => import('@/pages/SignupPage'));
+const DocsPage = lazy(() => import('@/pages/DocsPage'));
+const DocRedirectPage = lazy(() => import('@/pages/DocRedirectPage'));
+const LicensePage = lazy(() => import('@/pages/LicensePage'));
+const TermsOfServicePage = lazy(() => import('@/pages/TermsOfServicePage'));
+const ForgotPasswordPage = lazy(() => import('@/pages/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('@/pages/ResetPasswordPage'));
+const VerifyEmailPage = lazy(() => import('@/pages/VerifyEmailPage'));
+const PendingPage = lazy(() => import('@/pages/PendingPage'));
+const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
+const AppsPage = lazy(() => import('@/pages/AppsPage'));
+const AppDetailsPage = lazy(() => import('@/pages/AppDetailsPage'));
+const CronJobsPage = lazy(() => import('@/pages/CronJobsPage'));
+const ProfilePage = lazy(() => import('@/pages/ProfilePage'));
+const UsersPage = lazy(() => import('@/pages/UsersPage'));
+const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
 
 const AppRoutes: React.FC = () => (
   <BrowserRouter>
     <ScrollToTop />
-    <Routes>
-      {/* Public marketing pages */}
-      <Route element={<MarketingLayout />}>
-        <Route path="/" element={<LandingPage />} />
-        <Route path="/docs" element={<DocsPage />} />
-        <Route path="/license" element={<LicensePage />} />
-        <Route path="/terms-of-service" element={<TermsOfServicePage />} />
-      </Route>
-      <Route path="/doc" element={<DocRedirectPage />} />
+    <Suspense fallback={<LoadingBlock className="min-h-screen" />}>
+      <Routes>
+        {/* Public marketing pages */}
+        <Route element={<MarketingLayout />}>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/docs" element={<DocsPage />} />
+          <Route path="/license" element={<LicensePage />} />
+          <Route path="/terms-of-service" element={<TermsOfServicePage />} />
+        </Route>
+        <Route path="/doc" element={<DocRedirectPage />} />
 
-      {/* Auth screens */}
-      <Route element={<AuthLayout />}>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignupPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
-        <Route path="/verify-email" element={<VerifyEmailPage />} />
-        <Route
-          path="/pending"
-          element={
-            <ProtectedRoute>
-              <PendingPage />
-            </ProtectedRoute>
-          }
-        />
-      </Route>
+        {/* Auth screens */}
+        <Route element={<AuthLayout />}>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignupPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route
+            path="/pending"
+            element={
+              <ProtectedRoute>
+                <PendingPage />
+              </ProtectedRoute>
+            }
+          />
+        </Route>
 
-      {/* Signed-in, approved users */}
-      <Route
-        element={
-          <ProtectedRoute requireApproved>
-            <AppLayout />
-          </ProtectedRoute>
-        }
-      >
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/apps" element={<AppsPage />} />
-        <Route path="/apps/:id" element={<AppDetailsPage />} />
-        <Route path="/cron-jobs" element={<CronJobsPage />} />
-        <Route path="/profile" element={<ProfilePage />} />
+        {/* Signed-in, approved users */}
         <Route
-          path="/super/users"
           element={
-            <ProtectedRoute requireSuperAdmin>
-              <Outlet />
+            <ProtectedRoute requireApproved>
+              <AppLayout />
             </ProtectedRoute>
           }
         >
-          <Route index element={<UsersPage />} />
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/apps" element={<AppsPage />} />
+          <Route path="/apps/:id" element={<AppDetailsPage />} />
+          <Route path="/cron-jobs" element={<CronJobsPage />} />
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route
+            path="/super/users"
+            element={
+              <ProtectedRoute requireSuperAdmin>
+                <Outlet />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<UsersPage />} />
+          </Route>
         </Route>
-      </Route>
 
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </Suspense>
   </BrowserRouter>
 );
 

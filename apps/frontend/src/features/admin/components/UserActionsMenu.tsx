@@ -1,291 +1,152 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import ReactDOM from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import React from 'react';
 import {
-  RiExternalLinkLine,
-  RiCheckboxCircleLine,
-  RiProhibitedLine,
   RiAlertLine,
-  RiShieldUserLine,
-  RiUserUnfollowLine,
+  RiApps2Line,
+  RiCheckboxCircleLine,
   RiDeleteBinLine,
-  RiFoldersLine,
-  RiShieldKeyholeLine,
+  RiHistoryLine,
   RiKeyLine,
-  RiTimeLine,
+  RiMore2Line,
+  RiProhibitedLine,
+  RiShieldStarLine,
+  RiShieldUserLine,
+  RiStackLine,
+  RiTimerLine,
 } from '@remixicon/react';
-import type { User, UserStatus } from '@/types';
+import type { User, UserRole } from '@/types';
+import { IconButton, Menu, type MenuItem } from '@/components/ui';
 
-interface UserActionsMenuProps {
-  user: User;
-  currentUserId?: number;
-  anchorEl: HTMLElement | null;
-  onClose: () => void;
-  onStatusChange: (userId: number, status: UserStatus) => void;
+export interface UserActionHandlers {
+  onViewApps: (user: User) => void;
+  onApprove: (user: User) => void;
+  onBan: (user: User) => void;
+  onUnban: (user: User) => void;
   onSetAppLimit: (user: User) => void;
   onSetCronJobLimit: (user: User) => void;
   onSendWarning: (user: User) => void;
-  onToggleRetentionPerm: (user: User) => void;
-  onRoleChange: (userId: number, role: 'SUPER_ADMIN' | 'ADMIN') => void;
-  onApproveEnterpriseKey?: (user: User) => void;
-  onRevokeEnterpriseKey?: (user: User) => void;
+  onToggleRetention: (user: User) => void;
+  onChangeRole: (user: User, role: UserRole) => void;
+  onIssueLicense: (user: User) => void;
+  onRevokeLicense: (user: User) => void;
   onDelete: (user: User) => void;
-  isSelfHosted?: boolean;
 }
 
-interface MenuItemProps {
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
+interface UserActionsMenuProps extends UserActionHandlers {
+  user: User;
+  /** The signed-in super admin cannot ban, warn, demote or delete themselves. */
+  isSelf: boolean;
+  isSelfHosted: boolean;
   disabled?: boolean;
-  variant?: 'default' | 'success' | 'danger' | 'warning';
 }
 
-const MenuItem: React.FC<MenuItemProps> = ({
-  icon,
-  label,
-  onClick,
-  disabled = false,
-  variant = 'default',
-}) => {
-  const colorMap = {
-    default: 'text-theme-text-primary hover:bg-black/5 dark:hover:bg-white/5',
-    success: 'text-green-600 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-900/20',
-    danger: 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20',
-    warning: 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20',
-  };
-
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors rounded-lg disabled:opacity-40 disabled:cursor-not-allowed ${colorMap[variant]}`}
-    >
-      <span className="shrink-0 opacity-70">{icon}</span>
-      {label}
-    </button>
-  );
-};
-
-const MenuDivider = () => <div className="h-px bg-theme-border my-1 mx-2" />;
-
+/** Per-row action menu on the Users screen. */
 export const UserActionsMenu: React.FC<UserActionsMenuProps> = ({
   user,
-  currentUserId,
-  anchorEl,
-  onClose,
-  onStatusChange,
-  onSetAppLimit,
-  onSetCronJobLimit,
-  onSendWarning,
-  onToggleRetentionPerm,
-  onRoleChange,
-  onApproveEnterpriseKey,
-  onRevokeEnterpriseKey,
-  onDelete,
-  isSelfHosted = false,
+  isSelf,
+  isSelfHosted,
+  disabled,
+  ...on
 }) => {
-  const navigate = useNavigate();
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  // ── Calculate position synchronously from anchor so there is ZERO first-frame flicker ──
-  const getPos = useCallback(() => {
-    if (!anchorEl) {
-      return { top: -9999, right: -9999 };
-    }
-    const rect = anchorEl.getBoundingClientRect();
-    return {
-      top: rect.bottom + 6, // fixed: relative to viewport already
-      right: window.innerWidth - rect.right,
-    };
-  }, [anchorEl]);
-
-  // Lazy initializer — runs once synchronously, no useEffect needed for first paint
-  const [position, setPosition] = useState(getPos);
-
-  // Recalculate on scroll / resize so the menu tracks the button
-  useEffect(() => {
-    const update = () => setPosition(getPos());
-    window.addEventListener('resize', update);
-    window.addEventListener('scroll', update, true);
-    return () => {
-      window.removeEventListener('resize', update);
-      window.removeEventListener('scroll', update, true);
-    };
-  }, [getPos]);
-
-  // Close on Escape key
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [onClose]);
-
-  const isSelf = currentUserId === user.id;
-
-  const menu = (
-    <>
-      {/* Full-screen backdrop — sits below the menu */}
-      <div className="fixed inset-0 z-[9998]" onClick={onClose} aria-hidden="true" />
-
-      {/* Menu panel — portalled to body, positioned via fixed coords */}
-      <div
-        ref={menuRef}
-        style={{
-          position: 'fixed',
-          top: position.top,
-          right: position.right,
-          zIndex: 9999,
-        }}
-        className="w-52 bg-theme-bg-secondary border border-theme-border rounded-2xl shadow-2xl py-2 flex flex-col gap-0.5 px-1"
-      >
-        <MenuItem
-          icon={<RiExternalLinkLine size={16} />}
-          label="View Apps"
-          onClick={() => {
-            onClose();
-            navigate(`/apps?userId=${user.id}`);
-          }}
-        />
-
-        <MenuDivider />
-
-        {user.status === 'BANNED' && (
-          <MenuItem
-            icon={<RiCheckboxCircleLine size={16} />}
-            label="Unban User"
-            variant="success"
-            disabled={isSelf}
-            onClick={() => {
-              onClose();
-              onStatusChange(user.id, 'APPROVED');
-            }}
-          />
-        )}
-
-        {user.status !== 'BANNED' && (
-          <MenuItem
-            icon={<RiProhibitedLine size={16} />}
-            label="Ban User"
-            variant="danger"
-            disabled={isSelf}
-            onClick={() => {
-              onClose();
-              onStatusChange(user.id, 'BANNED');
-            }}
-          />
-        )}
-
-        <MenuItem
-          icon={<RiFoldersLine size={16} />}
-          label="Set App Limit"
-          onClick={() => {
-            onClose();
-            onSetAppLimit(user);
-          }}
-        />
-
-        <MenuItem
-          icon={<RiTimeLine size={16} />}
-          label="Set Cron Job Limit"
-          onClick={() => {
-            onClose();
-            onSetCronJobLimit(user);
-          }}
-        />
-
-        <MenuItem
-          icon={<RiAlertLine size={16} />}
-          label="Send Warning"
-          variant="warning"
-          disabled={isSelf}
-          onClick={() => {
-            onClose();
-            onSendWarning(user);
-          }}
-        />
-
-        <MenuDivider />
-
-        {user.role === 'ADMIN' && (
-          <MenuItem
-            icon={<RiShieldKeyholeLine size={16} />}
-            label={user.can_manage_retention ? 'Revoke Auto-Delete' : 'Allow Auto-Delete'}
-            onClick={() => {
-              onClose();
-              onToggleRetentionPerm(user);
-            }}
-          />
-        )}
-
-        {user.role !== 'SUPER_ADMIN' ? (
-          <MenuItem
-            icon={<RiShieldUserLine size={16} />}
-            label="Make Super Admin"
-            disabled={isSelf}
-            onClick={() => {
-              onClose();
-              onRoleChange(user.id, 'SUPER_ADMIN');
-            }}
-          />
+  const items: MenuItem[] = [
+    {
+      label: 'View apps',
+      icon: <RiApps2Line size={16} />,
+      onSelect: () => on.onViewApps(user),
+    },
+    {
+      label: 'Approve',
+      icon: <RiCheckboxCircleLine size={16} />,
+      onSelect: () => on.onApprove(user),
+      hidden: user.status !== 'PENDING',
+      separated: true,
+    },
+    {
+      label: 'Unban',
+      icon: <RiCheckboxCircleLine size={16} />,
+      onSelect: () => on.onUnban(user),
+      hidden: user.status !== 'BANNED',
+      disabled: isSelf,
+      separated: true,
+    },
+    {
+      label: 'Ban',
+      icon: <RiProhibitedLine size={16} />,
+      tone: 'danger',
+      onSelect: () => on.onBan(user),
+      hidden: user.status === 'BANNED',
+      disabled: isSelf,
+      separated: user.status !== 'PENDING',
+    },
+    {
+      label: 'Set app limit',
+      icon: <RiStackLine size={16} />,
+      onSelect: () => on.onSetAppLimit(user),
+      separated: true,
+    },
+    {
+      label: 'Set cron job limit',
+      icon: <RiTimerLine size={16} />,
+      onSelect: () => on.onSetCronJobLimit(user),
+    },
+    {
+      label: 'Send warning',
+      icon: <RiAlertLine size={16} />,
+      onSelect: () => on.onSendWarning(user),
+      disabled: isSelf,
+    },
+    {
+      label: user.can_manage_retention ? 'Revoke retention control' : 'Allow retention control',
+      icon: <RiHistoryLine size={16} />,
+      onSelect: () => on.onToggleRetention(user),
+      hidden: user.role !== 'ADMIN',
+      separated: true,
+    },
+    {
+      label: user.role === 'SUPER_ADMIN' ? 'Remove super admin' : 'Make super admin',
+      icon:
+        user.role === 'SUPER_ADMIN' ? (
+          <RiShieldUserLine size={16} />
         ) : (
-          <MenuItem
-            icon={<RiUserUnfollowLine size={16} />}
-            label="Remove Super Admin"
-            disabled={isSelf}
-            onClick={() => {
-              onClose();
-              onRoleChange(user.id, 'ADMIN');
-            }}
-          />
-        )}
+          <RiShieldStarLine size={16} />
+        ),
+      onSelect: () => on.onChangeRole(user, user.role === 'SUPER_ADMIN' ? 'ADMIN' : 'SUPER_ADMIN'),
+      disabled: isSelf,
+      separated: user.role !== 'ADMIN',
+    },
+    {
+      label: user.enterprise_key_requested ? 'Approve license' : 'Issue license',
+      icon: <RiKeyLine size={16} />,
+      onSelect: () => on.onIssueLicense(user),
+      hidden: isSelfHosted || !!user.enterprise_key,
+      separated: true,
+    },
+    {
+      label: 'Revoke license',
+      icon: <RiKeyLine size={16} />,
+      tone: 'danger',
+      onSelect: () => on.onRevokeLicense(user),
+      hidden: isSelfHosted || !user.enterprise_key,
+      separated: true,
+    },
+    {
+      label: 'Delete user',
+      icon: <RiDeleteBinLine size={16} />,
+      tone: 'danger',
+      onSelect: () => on.onDelete(user),
+      disabled: isSelf,
+      separated: true,
+    },
+  ];
 
-        {!isSelfHosted && (
-          <>
-            <MenuDivider />
-            {user.enterprise_key ? (
-              <MenuItem
-                icon={<RiKeyLine size={16} />}
-                label="Revoke Enterprise Key"
-                variant="danger"
-                onClick={() => {
-                  onClose();
-                  onRevokeEnterpriseKey?.(user);
-                }}
-              />
-            ) : (
-              <MenuItem
-                icon={<RiKeyLine size={16} />}
-                label={user.enterprise_key_requested ? 'Approve License' : 'Issue License'}
-                variant={user.enterprise_key_requested ? 'success' : 'default'}
-                onClick={() => {
-                  onClose();
-                  onApproveEnterpriseKey?.(user);
-                }}
-              />
-            )}
-          </>
-        )}
-
-        <MenuDivider />
-
-        <MenuItem
-          icon={<RiDeleteBinLine size={16} />}
-          label="Delete User"
-          variant="danger"
-          disabled={isSelf}
-          onClick={() => {
-            onClose();
-            onDelete(user);
-          }}
-        />
-      </div>
-    </>
+  return (
+    <Menu
+      width={232}
+      items={items}
+      trigger={(p) => (
+        <IconButton {...p} label={`Actions for ${user.name}`} size="sm" disabled={disabled}>
+          <RiMore2Line size={18} />
+        </IconButton>
+      )}
+    />
   );
-
-  return ReactDOM.createPortal(menu, document.body);
 };

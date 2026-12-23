@@ -1,590 +1,567 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  RiTimeLine,
   RiAddLine,
-  RiPlayFill,
-  RiHistoryLine,
-  RiEditLine,
   RiDeleteBinLine,
-  RiCheckboxCircleLine,
-  RiCloseCircleLine,
-  RiPauseCircleLine,
+  RiEditLine,
+  RiHistoryLine,
+  RiMore2Line,
+  RiPauseLine,
+  RiPlayLine,
   RiSearchLine,
-  RiGlobalLine,
-  RiAlertLine,
+  RiTimerLine,
 } from '@remixicon/react';
 import toast from 'react-hot-toast';
-import { cronJobService } from '@/features/cron-jobs/utils/cronJobService';
-import { systemService } from '@/utils/systemService';
+import {
+  Button,
+  Callout,
+  ConfirmDialog,
+  EmptyState,
+  IconButton,
+  Input,
+  Menu,
+  PageHeader,
+  Panel,
+  Segmented,
+  Select,
+  SkeletonRows,
+  Table,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '@/components/ui';
+import { gsap, useGSAP, DUR, EASE, motion } from '@/lib/gsap';
+import { cn } from '@/utils/cn';
 import { useAppSelector } from '@/store/store';
+import { useSystem } from '@/context/SystemContext';
 import type { CronJob, HttpMethod } from '@/features/cron-jobs/types';
-import { CronJobModal } from './CronJobModal';
-import { CronJobLogsModal } from './CronJobLogsModal';
-import { ConfirmModal } from '@/components/common/ConfirmModal';
+import { cronJobService } from '@/features/cron-jobs/utils/cronJobService';
 import { describeCron } from '@/features/cron-jobs/utils/cronHelper';
+import { readApiError } from '@/features/cron-jobs/utils/cronErrors';
+import { CronJobEditorModal } from './CronJobEditorModal';
+import { CronJobLogsModal } from './CronJobLogsModal';
+import { JobStateBadge, RunResultBadge, formatRelative } from './CronJobBits';
+
+type StatusFilter = 'all' | 'active' | 'paused' | 'failing';
+const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'];
 
 export const CronJobs: React.FC = () => {
   const { user } = useAppSelector((state) => state.auth);
-  const [isSelfHosted, setIsSelfHosted] = useState(false);
+  const { isSelfHosted } = useSystem();
+
   const [jobs, setJobs] = useState<CronJob[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [methodFilter, setMethodFilter] = useState<string>('ALL');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [methodFilter, setMethodFilter] = useState<'ALL' | HttpMethod>('ALL');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
-  // Modals state
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<CronJob | null>(null);
-  const [viewingLogsJob, setViewingLogsJob] = useState<CronJob | null>(null);
+  // Targets stay set after a modal closes so its exit animation keeps its content.
+  const [logsJob, setLogsJob] = useState<CronJob | null>(null);
+  const [logsOpen, setLogsOpen] = useState(false);
   const [deletingJob, setDeletingJob] = useState<CronJob | null>(null);
-  const [deleteLoading, setDeleteLoading] = useState(false);
-  const [runningJobId, setRunningJobId] = useState<number | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [runningId, setRunningId] = useState<number | null>(null);
+  const [togglingId, setTogglingId] = useState<number | null>(null);
+  const [serverLimitHit, setServerLimitHit] = useState(false);
+  const [flashId, setFlashId] = useState<number | null>(null);
 
-  const shouldReduceMotion = useReducedMotion();
-  const easeOut = [0.23, 1, 0.32, 1] as const;
+  const scope = useRef<HTMLDivElement>(null);
 
-  const fetchJobs = useCallback(async () => {
-    try {
+  const fetchJobs = useCallback(async (silent = false) => {
+    if (!silent) {
       setLoading(true);
+    }
+    try {
       const data = await cronJobService.getCronJobs();
       setJobs(Array.isArray(data) ? data : []);
-    } catch (err: any) {
-      toast.error('Failed to load cron jobs');
+      setLoadError(null);
+    } catch (err) {
+      const { message, canceled } = readApiError(err, 'Could not load your cron jobs.');
+      if (!canceled) {
+        setLoadError(message);
+      }
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    systemService
-      .getPublicSettings()
-      .then((s) => {
-        setIsSelfHosted(s.is_self_hosted);
-      })
-      .catch(console.error);
-  }, []);
-
-  useEffect(() => {
     fetchJobs();
   }, [fetchJobs]);
 
+  const limit =
+    !isSelfHosted && user?.cron_job_limit !== null && user?.cron_job_limit !== undefined
+      ? user.cron_job_limit
+      : null;
+  const limitReached = (limit !== null && jobs.length >= limit) || serverLimitHit;
+
+  const stats = useMemo(() => {
+    const active = jobs.filter((j) => j.is_enabled).length;
+    return {
+      total: jobs.length,
+      active,
+      paused: jobs.length - active,
+      failing: jobs.filter((j) => j.is_enabled && j.last_status === 'FAILURE').length,
+    };
+  }, [jobs]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return jobs.filter((job) => {
+      if (
+        q &&
+        !job.title.toLowerCase().includes(q) &&
+        !job.url.toLowerCase().includes(q) &&
+        !job.schedule.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      if (methodFilter !== 'ALL' && job.method !== methodFilter) {
+        return false;
+      }
+      switch (statusFilter) {
+        case 'active':
+          return job.is_enabled;
+        case 'paused':
+          return !job.is_enabled;
+        case 'failing':
+          return job.last_status === 'FAILURE';
+        default:
+          return true;
+      }
+    });
+  }, [jobs, search, methodFilter, statusFilter]);
+
+  // A new job's row slides in with a marker so the user sees where it landed.
+  const { contextSafe } = useGSAP(
+    () => {
+      if (flashId === null || !scope.current) {
+        return;
+      }
+      const row = scope.current.querySelector<HTMLElement>(`[data-row-id="${flashId}"]`);
+      const mark = row?.querySelector<HTMLElement>('[data-flash]');
+      if (!row || !mark) {
+        return;
+      }
+      if (motion.reduced()) {
+        gsap.set(mark, { opacity: 1 });
+        gsap.set(mark, { opacity: 0, delay: 2 });
+        return;
+      }
+      gsap
+        .timeline()
+        .fromTo(row, { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: DUR.enter })
+        .fromTo(
+          mark,
+          { opacity: 1, scaleY: 0 },
+          { scaleY: 1, duration: DUR.enter, ease: EASE.out },
+          0
+        )
+        .to(mark, { opacity: 0, duration: 0.6 }, '+=1.6');
+    },
+    { scope, dependencies: [flashId] }
+  );
+
+  /** Fades the row out (fast), then drops it from the list. */
+  const removeRow = contextSafe((id: number) => {
+    const row = scope.current?.querySelector<HTMLElement>(`[data-row-id="${id}"]`);
+    const drop = () => setJobs((prev) => prev.filter((j) => j.id !== id));
+    if (!row || motion.reduced()) {
+      drop();
+      return;
+    }
+    gsap.to(row, { opacity: 0, x: 12, duration: DUR.exit, ease: EASE.in, onComplete: drop });
+  });
+
+  const openCreate = () => {
+    if (limitReached) {
+      toast.error(`You have used all ${limit ?? ''} cron jobs. Ask an admin to raise your limit.`);
+      return;
+    }
+    setEditingJob(null);
+    setEditorOpen(true);
+  };
+
+  const openLogs = (job: CronJob) => {
+    setLogsJob(job);
+    setLogsOpen(true);
+  };
+
+  const openDelete = (job: CronJob) => {
+    setDeletingJob(job);
+    setDeleteOpen(true);
+  };
+
+  const openEdit = (job: CronJob) => {
+    setEditingJob(job);
+    setEditorOpen(true);
+  };
+
+  const handleSaved = (saved: CronJob, created: boolean) => {
+    if (created) {
+      setJobs((prev) => [saved, ...prev.filter((j) => j.id !== saved.id)]);
+      setFlashId(saved.id);
+    } else {
+      setJobs((prev) => prev.map((j) => (j.id === saved.id ? saved : j)));
+    }
+  };
+
   const handleToggle = async (job: CronJob) => {
+    setTogglingId(job.id);
     try {
       const updated = await cronJobService.toggleCronJob(job.id);
       setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
-      toast.success(updated.is_enabled ? 'Cron job activated' : 'Cron job paused');
-    } catch (err: any) {
-      toast.error('Failed to toggle cron job state');
+      toast.success(updated.is_enabled ? 'Cron job resumed' : 'Cron job paused');
+    } catch (err) {
+      toast.error(readApiError(err, 'Could not change the cron job. Try again.').message);
+    } finally {
+      setTogglingId(null);
     }
   };
 
   const handleRunNow = async (job: CronJob) => {
-    setRunningJobId(job.id);
+    setRunningId(job.id);
     try {
       await cronJobService.runCronJobNow(job.id);
-      toast.success(`Queued execution for "${job.title}"`);
-      setTimeout(fetchJobs, 2500);
-    } catch (err: any) {
-      toast.error('Failed to trigger execution');
+      toast.success(`Run queued for ${job.title}`);
+      // The worker runs it in the background; refresh once it has had time to finish.
+      window.setTimeout(() => fetchJobs(true), 2500);
+    } catch (err) {
+      toast.error(readApiError(err, 'Could not start the run. Try again.').message);
     } finally {
-      setRunningJobId(null);
+      setRunningId(null);
     }
   };
 
-  const handleDeleteConfirm = async () => {
+  const handleDelete = async () => {
     if (!deletingJob) {
       return;
     }
-    setDeleteLoading(true);
+    const id = deletingJob.id;
+    setDeleting(true);
     try {
-      await cronJobService.deleteCronJob(deletingJob.id);
-      setJobs((prev) => prev.filter((j) => j.id !== deletingJob.id));
+      await cronJobService.deleteCronJob(id);
       toast.success('Cron job deleted');
-      setDeletingJob(null);
-    } catch (err: any) {
-      toast.error('Failed to delete cron job');
+      setDeleteOpen(false);
+      setServerLimitHit(false);
+      removeRow(id);
+    } catch (err) {
+      toast.error(readApiError(err, 'Could not delete the cron job. Try again.').message);
     } finally {
-      setDeleteLoading(false);
+      setDeleting(false);
     }
   };
 
-  // Filtered jobs
-  const filteredJobs = useMemo(() => {
-    return jobs.filter((job) => {
-      const matchesSearch =
-        job.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        job.url.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        job.schedule.toLowerCase().includes(searchQuery.toLowerCase());
-
-      const matchesMethod = methodFilter === 'ALL' || job.method === methodFilter;
-
-      let matchesStatus = true;
-      if (statusFilter === 'ACTIVE') {
-        matchesStatus = job.is_enabled;
-      } else if (statusFilter === 'PAUSED') {
-        matchesStatus = !job.is_enabled;
-      } else if (statusFilter === 'FAILING') {
-        matchesStatus = job.last_status === 'FAILURE';
-      }
-
-      return matchesSearch && matchesMethod && matchesStatus;
-    });
-  }, [jobs, searchQuery, methodFilter, statusFilter]);
-
-  // Statistics
-  const stats = useMemo(() => {
-    const safeJobs = Array.isArray(jobs) ? jobs : [];
-    const total = safeJobs.length;
-    const active = safeJobs.filter((j) => j.is_enabled).length;
-    const paused = total - active;
-    const failing = safeJobs.filter((j) => j.is_enabled && j.last_status === 'FAILURE').length;
-    return { total, active, paused, failing };
-  }, [jobs]);
-
-  const isLimitReached = Boolean(
-    !isSelfHosted &&
-    user?.cron_job_limit !== null &&
-    user?.cron_job_limit !== undefined &&
-    (jobs?.length ?? 0) >= user.cron_job_limit
-  );
-
-  const getMethodBadgeClass = (method: HttpMethod) => {
-    switch (method) {
-      case 'GET':
-        return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20';
-      case 'POST':
-        return 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20';
-      case 'PUT':
-        return 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20';
-      case 'PATCH':
-        return 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20';
-      case 'DELETE':
-        return 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20';
-      default:
-        return 'bg-theme-bg-muted text-theme-text-secondary border-theme-border';
-    }
-  };
+  const filtersActive = search.trim() !== '' || methodFilter !== 'ALL' || statusFilter !== 'all';
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 font-sans">
-      {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: shouldReduceMotion ? 0 : -12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, ease: easeOut }}
-        className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8"
-      >
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-theme-primary-500/10 text-theme-primary-600 dark:text-theme-primary-400 border border-theme-primary-500/20 flex items-center justify-center shadow-xs">
-              <RiTimeLine size={22} />
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-display font-extrabold text-theme-text-primary tracking-tight">
-              Cron Jobs
-            </h1>
-          </div>
-          <p className="text-sm text-theme-text-secondary mt-1">
-            Automated HTTP requests, health pings & webhooks with reliable BullMQ scheduling.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          {!isSelfHosted && user?.cron_job_limit !== null && user?.cron_job_limit !== undefined && (
-            <div
-              className={`text-xs px-3.5 py-2 rounded-xl border font-semibold flex items-center gap-1.5 ${
-                isLimitReached
-                  ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                  : 'bg-theme-bg-secondary text-theme-text-secondary border-theme-border'
-              }`}
-            >
-              {isLimitReached && <RiAlertLine size={15} />}
-              <span>
-                Quota: {jobs.length} / {user.cron_job_limit}
+    <div ref={scope}>
+      <PageHeader
+        title="Cron jobs"
+        description="Call any HTTP endpoint on a schedule. Every run is logged with its status code, timing and response."
+        actions={
+          <>
+            {limit !== null && (
+              <span className={cn('tabular text-sm', limitReached ? 'text-bad' : 'text-ink-muted')}>
+                {jobs.length} of {limit} used
               </span>
-            </div>
-          )}
+            )}
+            <Button
+              icon={<RiAddLine size={18} />}
+              onClick={openCreate}
+              disabled={limitReached}
+              title={limitReached ? 'Cron job limit reached' : undefined}
+            >
+              Create cron job
+            </Button>
+          </>
+        }
+      />
 
-          <button
-            onClick={() => {
-              if (isLimitReached) {
-                toast.error(
-                  `Cron job limit reached (${user?.cron_job_limit} jobs max). Contact Super Admin to increase your limit.`
-                );
-                return;
-              }
-              setEditingJob(null);
-              setIsCreateModalOpen(true);
-            }}
-            disabled={isLimitReached}
-            className={`inline-flex items-center gap-1.5 px-5 py-2.5 font-semibold text-xs sm:text-sm rounded-xl transition-all shadow-xs ${
-              isLimitReached
-                ? 'bg-theme-bg-muted text-theme-text-muted cursor-not-allowed border border-theme-border opacity-70'
-                : 'bg-theme-primary-600 hover:bg-theme-primary-700 text-white active:scale-[0.98]'
-            }`}
-            title={isLimitReached ? `Quota reached (${user?.cron_job_limit} max)` : undefined}
-          >
-            <RiAddLine size={18} />
-            Create Cron Job
-          </button>
-        </div>
-      </motion.div>
-
-      {/* Limit Reached Warning Banner */}
-      {isLimitReached && (
-        <div className="mb-8 p-4 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center gap-3 text-sm text-rose-600 dark:text-rose-400">
-          <RiAlertLine size={20} className="shrink-0" />
-          <div>
-            <span className="font-semibold">Cron Job Limit Reached:</span> You have reached your
-            maximum allowance of {user?.cron_job_limit} cron jobs. Contact a Super Admin to increase
-            your limit.
-          </div>
-        </div>
+      {limitReached && (
+        <Callout tone="signal" title="Cron job limit reached" className="mb-6">
+          You are using {limit !== null ? `all ${limit}` : 'all your'} cron jobs. Delete one you no
+          longer need, or ask a super admin to raise your limit.
+        </Callout>
       )}
 
-      {/* Metrics Cards */}
-      <motion.div
-        initial={{ opacity: 0, y: shouldReduceMotion ? 0 : 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, delay: 0.05, ease: easeOut }}
-        className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8"
-      >
-        <div className="p-5 rounded-2xl bg-theme-bg-secondary border border-theme-border shadow-xs">
-          <div className="flex items-center justify-between text-theme-text-secondary mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider">Total Jobs</span>
-            <RiGlobalLine size={18} />
-          </div>
-          <div className="text-2xl sm:text-3xl font-display font-extrabold text-theme-text-primary tabular-nums">
-            {stats.total}
-            {!isSelfHosted &&
-              user?.cron_job_limit !== null &&
-              user?.cron_job_limit !== undefined && (
-                <span className="text-sm font-normal text-theme-text-muted ml-1.5">
-                  / {user.cron_job_limit}
-                </span>
-              )}
-          </div>
-        </div>
+      {loadError && (
+        <Callout
+          tone="bad"
+          className="mb-6"
+          action={
+            <Button size="sm" variant="secondary" onClick={() => fetchJobs()}>
+              Try again
+            </Button>
+          }
+        >
+          {loadError}
+        </Callout>
+      )}
 
-        <div className="p-5 rounded-2xl bg-theme-bg-secondary border border-theme-border shadow-xs">
-          <div className="flex items-center justify-between text-theme-text-secondary mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider">Active</span>
-            <RiCheckboxCircleLine size={18} className="text-emerald-500" />
-          </div>
-          <div className="text-2xl sm:text-3xl font-display font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
-            {stats.active}
-          </div>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-theme-bg-secondary border border-theme-border shadow-xs">
-          <div className="flex items-center justify-between text-theme-text-secondary mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider">Paused</span>
-            <RiPauseCircleLine size={18} className="text-theme-text-muted" />
-          </div>
-          <div className="text-2xl sm:text-3xl font-display font-extrabold text-theme-text-secondary tabular-nums">
-            {stats.paused}
-          </div>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-theme-bg-secondary border border-theme-border shadow-xs">
-          <div className="flex items-center justify-between text-theme-text-secondary mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider">Failing</span>
-            <RiAlertLine
-              size={18}
-              className={stats.failing > 0 ? 'text-rose-500' : 'text-theme-text-muted'}
-            />
-          </div>
-          <div
-            className={`text-2xl sm:text-3xl font-display font-extrabold tabular-nums ${stats.failing > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-theme-text-primary'}`}
-          >
-            {stats.failing}
-          </div>
-        </div>
-      </motion.div>
-
-      {/* Search & Filters */}
-      <div className="bg-theme-bg-secondary border border-theme-border rounded-2xl p-4 mb-6 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center shadow-xs">
-        <div className="relative flex-1">
-          <RiSearchLine
-            size={18}
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-theme-text-muted"
-          />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by title, URL or schedule..."
-            className="w-full pl-10 pr-4 py-2 bg-theme-bg-primary border border-theme-border rounded-xl text-sm text-theme-text-primary focus:outline-none focus:border-theme-primary-500 transition-colors"
-          />
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          <select
-            value={methodFilter}
-            onChange={(e) => setMethodFilter(e.target.value)}
-            className="px-3 py-2 bg-theme-bg-primary border border-theme-border rounded-xl text-xs font-mono font-semibold text-theme-text-primary focus:outline-none focus:border-theme-primary-500"
-          >
-            <option value="ALL">All Methods</option>
-            <option value="GET">GET</option>
-            <option value="POST">POST</option>
-            <option value="PUT">PUT</option>
-            <option value="PATCH">PATCH</option>
-            <option value="DELETE">DELETE</option>
-          </select>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 bg-theme-bg-primary border border-theme-border rounded-xl text-xs font-semibold text-theme-text-primary focus:outline-none focus:border-theme-primary-500"
-          >
-            <option value="ALL">All Status</option>
-            <option value="ACTIVE">Active Only</option>
-            <option value="PAUSED">Paused Only</option>
-            <option value="FAILING">Failing Only</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Cron Jobs List */}
-      {loading ? (
-        <div className="space-y-3.5">
-          {[1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="p-6 rounded-2xl bg-theme-bg-secondary border border-theme-border animate-pulse h-28"
-            />
+      {jobs.length > 0 && (
+        <dl className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-line bg-line sm:grid-cols-4">
+          {(
+            [
+              ['Total', stats.total, 'text-ink'],
+              ['Active', stats.active, 'text-ink'],
+              ['Paused', stats.paused, 'text-ink'],
+              ['Failing', stats.failing, stats.failing > 0 ? 'text-bad' : 'text-ink'],
+            ] as const
+          ).map(([label, value, tone]) => (
+            <div key={label} className="bg-surface px-5 py-4">
+              <dt className="text-xs font-semibold text-ink-muted">{label}</dt>
+              <dd className={cn('tabular mt-1 text-xl font-extrabold', tone)}>{value}</dd>
+            </div>
           ))}
-        </div>
-      ) : (filteredJobs?.length ?? 0) === 0 ? (
-        <div className="bg-theme-bg-secondary border border-theme-border rounded-2xl text-center py-16 px-4 shadow-xs">
-          <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-theme-bg-primary border border-theme-border flex items-center justify-center text-theme-text-muted shadow-2xs">
-            <RiTimeLine size={28} />
-          </div>
-          <h3 className="text-lg font-display font-bold text-theme-text-primary mb-1">
-            {(jobs?.length ?? 0) === 0 ? 'No Cron Jobs Created Yet' : 'No matching cron jobs found'}
-          </h3>
-          <p className="text-sm text-theme-text-secondary max-w-sm mx-auto mb-6">
-            {(jobs?.length ?? 0) === 0
-              ? 'Schedule your first automated HTTP webhook to run periodically.'
-              : 'Try adjusting your filters or search keywords.'}
-          </p>
-          {(jobs?.length ?? 0) === 0 && (
-            <button
-              onClick={() => {
-                setEditingJob(null);
-                setIsCreateModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-theme-primary-600 hover:bg-theme-primary-700 text-white font-semibold text-xs rounded-xl shadow-xs transition-all active:scale-[0.98]"
-            >
-              <RiAddLine size={16} />
-              Create First Cron Job
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-3.5">
-          {filteredJobs.map((job) => {
-            const isFailing = job.is_enabled && job.last_status === 'FAILURE';
-            return (
-              <motion.div
-                key={job.id}
-                initial={{ opacity: 0, y: shouldReduceMotion ? 0 : 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.25, ease: easeOut }}
-                className={`p-5 rounded-2xl bg-theme-bg-secondary border transition-all duration-200 shadow-xs hover:shadow-sm ${
-                  isFailing
-                    ? 'border-rose-500/40 hover:border-rose-500/60'
-                    : 'border-theme-border hover:border-theme-border-strong'
-                }`}
+        </dl>
+      )}
+
+      <Panel>
+        {jobs.length > 0 && (
+          <div className="flex flex-col gap-3 border-b border-line px-4 py-3 md:flex-row md:items-center">
+            <div className="relative flex-1">
+              <RiSearchLine
+                size={16}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
+              />
+              <Input
+                type="search"
+                aria-label="Search cron jobs"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by name, URL or schedule"
+                className="pl-9"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                aria-label="Filter by method"
+                value={methodFilter}
+                onChange={(e) => setMethodFilter(e.target.value as 'ALL' | HttpMethod)}
+                className="w-36"
               >
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                  {/* Left Column: Status, Title, URL, Schedule */}
-                  <div className="min-w-0 space-y-2 flex-1">
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                      {/* Status indicator dot */}
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${
-                          !job.is_enabled
-                            ? 'bg-theme-text-muted'
-                            : isFailing
-                              ? 'bg-rose-500 animate-pulse'
-                              : 'bg-emerald-500 animate-pulse'
-                        }`}
-                        title={!job.is_enabled ? 'Paused' : isFailing ? 'Failing' : 'Active'}
-                      />
+                <option value="ALL">All methods</option>
+                {METHODS.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </Select>
+              <Segmented
+                label="Filter by state"
+                value={statusFilter}
+                onChange={setStatusFilter}
+                options={[
+                  { value: 'all', label: 'All' },
+                  { value: 'active', label: 'Active' },
+                  { value: 'paused', label: 'Paused' },
+                  { value: 'failing', label: 'Failing' },
+                ]}
+              />
+            </div>
+          </div>
+        )}
 
-                      <h3 className="text-base font-display font-bold text-theme-text-primary truncate">
-                        {job.title}
-                      </h3>
-
-                      {/* Method Badge */}
-                      <span
-                        className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-md border ${getMethodBadgeClass(
-                          job.method
-                        )}`}
-                      >
+        {loading && jobs.length === 0 ? (
+          <SkeletonRows rows={4} />
+        ) : jobs.length === 0 ? (
+          <EmptyState
+            icon={<RiTimerLine size={20} />}
+            title="No cron jobs yet"
+            description="Schedule a health check, a cache warm-up or a webhook. Vibe Message calls it on time and keeps the response."
+            action={
+              !loadError && (
+                <Button icon={<RiAddLine size={18} />} onClick={openCreate} disabled={limitReached}>
+                  Create cron job
+                </Button>
+              )
+            }
+          />
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            title="No cron jobs match"
+            description="Change the search or filters to see more jobs."
+            action={
+              filtersActive && (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setSearch('');
+                    setMethodFilter('ALL');
+                    setStatusFilter('all');
+                  }}
+                >
+                  Clear filters
+                </Button>
+              )
+            }
+          />
+        ) : (
+          <Table>
+            <THead>
+              <TR>
+                <TH>Job</TH>
+                <TH className="hidden md:table-cell">Schedule</TH>
+                <TH className="hidden sm:table-cell">Last run</TH>
+                <TH>State</TH>
+                <TH className="text-right">
+                  <span className="sr-only">Actions</span>
+                </TH>
+              </TR>
+            </THead>
+            <TBody>
+              {filtered.map((job) => (
+                <TR key={job.id} data-row-id={job.id}>
+                  <TD className="relative max-w-[18rem] sm:max-w-[24rem]">
+                    <span
+                      data-flash
+                      aria-hidden
+                      className="absolute inset-y-1.5 left-0 w-[3px] origin-top rounded-r bg-primary opacity-0"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => openLogs(job)}
+                      className="block max-w-full truncate text-left font-semibold text-ink hover:text-primary"
+                      title="View runs"
+                    >
+                      {job.title}
+                    </button>
+                    <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-muted">
+                      <span className="shrink-0 font-mono text-2xs font-semibold text-ink-soft">
                         {job.method}
                       </span>
-
-                      {/* Schedule Pill */}
-                      <span className="inline-flex items-center gap-1 text-[11px] font-mono px-2.5 py-0.5 rounded-md bg-theme-bg-primary text-theme-text-secondary border border-theme-border">
-                        <RiTimeLine size={12} />
-                        {job.schedule}
-                      </span>
-
-                      <span className="text-xs text-theme-text-muted hidden sm:inline">
-                        • {describeCron(job.schedule)}
-                      </span>
-                    </div>
-
-                    {/* URL */}
-                    <div className="text-xs font-mono text-theme-text-secondary truncate max-w-2xl">
-                      {job.url}
-                    </div>
-
-                    {/* Execution status & latency */}
-                    <div className="flex items-center gap-3 text-xs text-theme-text-secondary flex-wrap pt-1">
-                      {job.last_run_at ? (
-                        <>
-                          <span className="flex items-center gap-1">
-                            {job.last_status === 'SUCCESS' ? (
-                              <span className="inline-flex items-center gap-1 font-mono font-semibold text-emerald-600 dark:text-emerald-400">
-                                <RiCheckboxCircleLine size={14} />
-                                {job.last_status_code || 200} OK
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 font-mono font-semibold text-rose-600 dark:text-rose-400">
-                                <RiCloseCircleLine size={14} />
-                                {job.last_status_code && job.last_status_code > 0
-                                  ? `${job.last_status_code} ERR`
-                                  : 'TIMEOUT'}
-                              </span>
-                            )}
-                          </span>
-
+                      <span className="truncate font-mono">{job.url}</span>
+                    </p>
+                    <p className="mt-0.5 truncate font-mono text-2xs text-ink-muted md:hidden">
+                      {job.schedule}
+                    </p>
+                  </TD>
+                  <TD className="hidden max-w-[16rem] md:table-cell">
+                    <p className="font-mono text-xs text-ink">{job.schedule}</p>
+                    <p className="mt-0.5 truncate text-xs text-ink-muted">
+                      {describeCron(job.schedule, job.timezone)}
+                    </p>
+                  </TD>
+                  <TD className="hidden whitespace-nowrap sm:table-cell">
+                    {job.last_run_at ? (
+                      <div className="flex flex-col items-start gap-1">
+                        <span className="flex items-center gap-2">
+                          <RunResultBadge
+                            status={job.last_status}
+                            statusCode={job.last_status_code}
+                          />
                           {job.last_duration_ms !== null && (
-                            <span className="font-mono text-theme-text-muted">
-                              {job.last_duration_ms}ms
+                            <span className="tabular text-xs text-ink-muted">
+                              {job.last_duration_ms} ms
                             </span>
                           )}
-
-                          <span className="text-theme-text-muted">
-                            Last run: {new Date(job.last_run_at).toLocaleTimeString()}
-                          </span>
-                        </>
-                      ) : (
-                        <span className="text-theme-text-muted italic">Never executed yet</span>
-                      )}
-
+                        </span>
+                        <span
+                          className="text-xs text-ink-muted"
+                          title={new Date(job.last_run_at).toLocaleString()}
+                        >
+                          {formatRelative(job.last_run_at)}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-ink-muted">Not run yet</span>
+                    )}
+                  </TD>
+                  <TD className="whitespace-nowrap">
+                    <div className="flex flex-col items-start gap-1">
+                      <JobStateBadge job={job} />
                       {job.consecutive_failures > 0 && (
-                        <span className="text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded">
-                          {job.consecutive_failures} failures in a row
+                        <span className="tabular text-2xs text-bad">
+                          {job.consecutive_failures} failed in a row
                         </span>
                       )}
                     </div>
-                  </div>
-
-                  {/* Right Column: Actions */}
-                  <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-end border-t lg:border-t-0 pt-3 lg:pt-0 border-theme-border/60">
-                    {/* Pause / Resume Switch */}
-                    <button
-                      onClick={() => handleToggle(job)}
-                      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all ${
-                        job.is_enabled
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
-                          : 'bg-theme-bg-muted border-theme-border text-theme-text-secondary hover:bg-theme-bg-muted/80'
-                      }`}
-                      title={job.is_enabled ? 'Click to Pause' : 'Click to Activate'}
-                    >
-                      {job.is_enabled ? 'Active' : 'Paused'}
-                    </button>
-
-                    {/* Run Now Button */}
-                    <button
-                      onClick={() => handleRunNow(job)}
-                      disabled={runningJobId === job.id}
-                      className="px-3 py-1.5 rounded-xl border border-theme-border bg-theme-bg-primary hover:border-theme-primary-500/50 text-theme-primary-600 dark:text-theme-primary-400 hover:text-theme-primary-500 text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
-                      title="Trigger immediate execution"
-                    >
-                      <RiPlayFill
-                        size={14}
-                        className={runningJobId === job.id ? 'animate-spin' : ''}
+                  </TD>
+                  <TD className="whitespace-nowrap text-right">
+                    <div className="flex items-center justify-end gap-1">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={<RiPlayLine size={14} />}
+                        loading={runningId === job.id}
+                        onClick={() => handleRunNow(job)}
+                      >
+                        Run now
+                      </Button>
+                      <Menu
+                        trigger={(p) => (
+                          <IconButton {...p} label={`More actions for ${job.title}`} size="sm">
+                            <RiMore2Line size={18} />
+                          </IconButton>
+                        )}
+                        items={[
+                          {
+                            label: 'View runs',
+                            icon: <RiHistoryLine size={16} />,
+                            onSelect: () => openLogs(job),
+                          },
+                          {
+                            label: 'Edit',
+                            icon: <RiEditLine size={16} />,
+                            onSelect: () => openEdit(job),
+                          },
+                          {
+                            label: job.is_enabled ? 'Pause' : 'Resume',
+                            icon: job.is_enabled ? (
+                              <RiPauseLine size={16} />
+                            ) : (
+                              <RiPlayLine size={16} />
+                            ),
+                            disabled: togglingId === job.id,
+                            onSelect: () => handleToggle(job),
+                          },
+                          {
+                            label: 'Delete',
+                            icon: <RiDeleteBinLine size={16} />,
+                            tone: 'danger',
+                            separated: true,
+                            onSelect: () => openDelete(job),
+                          },
+                        ]}
                       />
-                      <span>{runningJobId === job.id ? 'Running...' : 'Run Now'}</span>
-                    </button>
+                    </div>
+                  </TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        )}
+      </Panel>
 
-                    {/* Logs Button */}
-                    <button
-                      onClick={() => setViewingLogsJob(job)}
-                      className="p-2 rounded-xl border border-theme-border text-theme-text-secondary hover:text-theme-text-primary hover:bg-theme-bg-muted transition-colors"
-                      title="View execution logs"
-                    >
-                      <RiHistoryLine size={16} />
-                    </button>
-
-                    {/* Edit Button */}
-                    <button
-                      onClick={() => {
-                        setEditingJob(job);
-                        setIsCreateModalOpen(true);
-                      }}
-                      className="p-2 rounded-xl border border-theme-border text-theme-text-secondary hover:text-theme-text-primary hover:bg-theme-bg-muted transition-colors"
-                      title="Edit configuration"
-                    >
-                      <RiEditLine size={16} />
-                    </button>
-
-                    {/* Delete Button */}
-                    <button
-                      onClick={() => setDeletingJob(job)}
-                      className="p-2 rounded-xl border border-theme-border text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                      title="Delete cron job"
-                    >
-                      <RiDeleteBinLine size={16} />
-                    </button>
-                  </div>
-                </div>
-              </motion.div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Create / Edit Modal */}
-      <CronJobModal
-        isOpen={isCreateModalOpen}
-        onClose={() => {
-          setIsCreateModalOpen(false);
-          setEditingJob(null);
-        }}
-        onSuccess={() => {
-          fetchJobs();
-        }}
+      <CronJobEditorModal
+        open={editorOpen}
+        onClose={() => setEditorOpen(false)}
+        onSaved={handleSaved}
+        onLimitReached={() => setServerLimitHit(true)}
         editingJob={editingJob}
       />
 
-      {/* Logs Modal */}
-      <CronJobLogsModal
-        isOpen={!!viewingLogsJob}
-        onClose={() => setViewingLogsJob(null)}
-        job={viewingLogsJob}
-      />
+      <CronJobLogsModal open={logsOpen} onClose={() => setLogsOpen(false)} job={logsJob} />
 
-      {/* Delete Confirmation Modal */}
-      <ConfirmModal
-        isOpen={!!deletingJob}
-        onClose={() => setDeletingJob(null)}
-        onConfirm={handleDeleteConfirm}
-        loading={deleteLoading}
-        title="Delete Cron Job"
+      <ConfirmDialog
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={handleDelete}
+        loading={deleting}
+        title="Delete cron job"
         description={
-          <span>
-            Are you sure you want to delete <strong>{deletingJob?.title}</strong>? All scheduled
-            runs and execution history will be permanently deleted.
-          </span>
+          <>
+            <strong className="text-ink">{deletingJob?.title}</strong> stops running and its run
+            history is deleted. This cannot be undone.
+          </>
         }
-        confirmLabel="Delete Cron Job"
-        variant="danger"
+        confirmLabel="Delete cron job"
       />
     </div>
   );

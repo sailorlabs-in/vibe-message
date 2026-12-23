@@ -27,6 +27,18 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       target: 'es2015',
+      rollupOptions: {
+        output: {
+          // Long-lived vendor chunks so app deploys do not bust their cache.
+          manualChunks: {
+            react: ['react', 'react-dom', 'react-router-dom'],
+            redux: ['@reduxjs/toolkit', 'react-redux'],
+            gsap: ['gsap', '@gsap/react'],
+            icons: ['@remixicon/react', '@iconify/react'],
+            crypto: ['crypto-js', 'axios'],
+          },
+        },
+      },
     },
     server: {
       host: true,

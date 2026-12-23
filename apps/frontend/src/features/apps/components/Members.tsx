@@ -1,263 +1,369 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
+import { RiDeleteBinLine, RiRefreshLine, RiTeamLine, RiUserAddLine } from '@remixicon/react';
 import { useAppDispatch, useAppSelector } from '@/store/store';
 import {
   fetchAppMembers,
+  removeAppMember,
   shareApp,
   updateAppMember,
-  removeAppMember,
 } from '@/store/slices/appsSlice';
-import { TableSkeleton } from '@/components/common/SkeletonLoader';
-import { RiUserSharedLine, RiDeleteBinLine, RiUserAddLine, RiRefreshLine } from '@remixicon/react';
-import { ConfirmModal } from '@/components/common/ConfirmModal';
+import type { AppMember } from '@/types';
+import {
+  Avatar,
+  Badge,
+  Button,
+  Callout,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  IconButton,
+  Input,
+  Panel,
+  PanelBody,
+  PanelHeader,
+  Select,
+  SkeletonRows,
+  Table,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '@/components/ui';
+import { gsap, useGSAP, DUR, motion } from '@/lib/gsap';
+import { formatDate, getAppPermissions, rejectedMessage } from './AppDetailsShared';
 
 interface MembersProps {
   appId: string;
 }
 
+type ShareRole = 'moderator' | 'viewer';
+
+const ROLE_HELP: Record<ShareRole, string> = {
+  moderator: 'Can edit the app and send notifications.',
+  viewer: 'Can read keys, devices and history. Cannot change anything.',
+};
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export const Members: React.FC<MembersProps> = ({ appId }) => {
   const dispatch = useAppDispatch();
-  const { members, loading, selectedApp: app } = useAppSelector((state) => state.apps);
+  const members = useAppSelector((s) => s.apps.members);
+  const app = useAppSelector((s) => s.apps.selectedApp);
+  const user = useAppSelector((s) => s.auth.user);
+  const root = useRef<HTMLDivElement>(null);
+
+  const [fetching, setFetching] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<'moderator' | 'viewer'>('viewer');
-  const [inviteLoading, setInviteLoading] = useState(false);
-  const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [role, setRole] = useState<ShareRole>('viewer');
+  const [sharing, setSharing] = useState(false);
+  const [rowBusy, setRowBusy] = useState<number | null>(null);
+  const [toRemove, setToRemove] = useState<AppMember | null>(null);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [addedId, setAddedId] = useState<number | null>(null);
 
-  // Custom Modal States
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
-  const [memberToRemove, setMemberToRemove] = useState<{ id: number; name: string } | null>(null);
+  const canManage = app ? getAppPermissions(app, user).canManageMembers : false;
 
-  useEffect(() => {
-    dispatch(fetchAppMembers(appId));
+  const load = useCallback(async () => {
+    setFetching(true);
+    setLoadError(null);
+    const result = await dispatch(fetchAppMembers(appId));
+    if (fetchAppMembers.rejected.match(result)) {
+      setLoadError(rejectedMessage(result.payload, 'Could not load members. Try again.'));
+    }
+    setFetching(false);
   }, [appId, dispatch]);
 
-  const handleShare = async (e: React.FormEvent) => {
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // A newly shared member slides into the table so the result of "Share access" is visible.
+  useGSAP(
+    () => {
+      if (addedId === null || motion.reduced()) {
+        return;
+      }
+      const row = root.current?.querySelector(`[data-member="${addedId}"]`);
+      if (row) {
+        gsap.fromTo(row, { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: DUR.enter });
+      }
+    },
+    { scope: root, dependencies: [addedId] }
+  );
+
+  const onShare = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) {
+    const value = email.trim();
+    if (!EMAIL_RE.test(value)) {
+      setEmailError('Enter the email address of a registered user.');
       return;
     }
-
-    setInviteLoading(true);
+    setEmailError(null);
+    setSharing(true);
     try {
-      const result = await dispatch(shareApp({ appId, email: email.trim(), role }));
+      const result = await dispatch(shareApp({ appId, email: value, role }));
       if (shareApp.fulfilled.match(result)) {
-        toast.success(`App shared successfully with ${email}`);
+        toast.success(`Access shared with ${value}`);
+        setAddedId(result.payload.id);
         setEmail('');
         setRole('viewer');
       } else {
-        toast.error(result.payload || 'Failed to share app');
+        toast.error(rejectedMessage(result.payload, 'Could not share the app. Try again.'));
       }
     } finally {
-      setInviteLoading(false);
+      setSharing(false);
     }
   };
 
-  const handleRoleChange = async (userId: number, newRole: 'moderator' | 'viewer') => {
-    setActionLoadingId(userId);
-    try {
-      const result = await dispatch(updateAppMember({ appId, userId, role: newRole }));
-      if (updateAppMember.fulfilled.match(result)) {
-        toast.success('Member role updated successfully');
-      } else {
-        toast.error(result.payload || 'Failed to update role');
-      }
-    } finally {
-      setActionLoadingId(null);
-    }
-  };
-
-  const handleRemoveClick = (userId: number, memberName: string) => {
-    setMemberToRemove({ id: userId, name: memberName });
-    setShowConfirmModal(true);
-  };
-
-  const handleRemoveConfirm = async () => {
-    if (!memberToRemove) {
+  const onRoleChange = async (member: AppMember, next: ShareRole) => {
+    if (next === member.role) {
       return;
     }
-
-    const { id: userId, name: memberName } = memberToRemove;
-    setActionLoadingId(userId);
+    setRowBusy(member.id);
     try {
-      const result = await dispatch(removeAppMember({ appId, userId }));
-      if (removeAppMember.fulfilled.match(result)) {
-        toast.success(`${memberName} removed successfully`);
+      const result = await dispatch(updateAppMember({ appId, userId: member.id, role: next }));
+      if (updateAppMember.fulfilled.match(result)) {
+        toast.success(`${member.name} is now a ${next}`);
       } else {
-        toast.error(result.payload || 'Failed to remove member');
+        toast.error(rejectedMessage(result.payload, 'Could not change the role. Try again.'));
       }
     } finally {
-      setActionLoadingId(null);
-      setShowConfirmModal(false);
-      setMemberToRemove(null);
+      setRowBusy(null);
     }
   };
 
-  // Determine permissions
-  const isOwnerOrSuper = app?.currentUserRole === 'owner' || app?.currentUserRole === 'superadmin';
+  const onRemove = async () => {
+    if (!toRemove) {
+      return;
+    }
+    setRowBusy(toRemove.id);
+    try {
+      const result = await dispatch(removeAppMember({ appId, userId: toRemove.id }));
+      if (removeAppMember.fulfilled.match(result)) {
+        toast.success(`${toRemove.name} removed`);
+        setRemoveOpen(false);
+      } else {
+        toast.error(rejectedMessage(result.payload, 'Could not remove the member. Try again.'));
+      }
+    } finally {
+      setRowBusy(null);
+    }
+  };
+
+  const sorted = [...members].sort((a, b) => {
+    if (a.role === 'owner') {
+      return -1;
+    }
+    if (b.role === 'owner') {
+      return 1;
+    }
+    return a.name.localeCompare(b.name);
+  });
 
   return (
-    <div className="space-y-6">
-      {/* Invite Member Section (Only visible to Owners or Super Admins) */}
-      {isOwnerOrSuper && (
-        <div className="card">
-          <h2 className="text-xl font-semibold mb-4 text-theme-text-primary flex items-center gap-2">
-            <RiUserAddLine className="text-theme-primary-500" />
-            Share App Access
-          </h2>
-          <p className="text-sm text-theme-text-secondary mb-6">
-            Grant other registered users access to this application. Choose their role carefully to
-            restrict permissions.
-          </p>
-          <form onSubmit={handleShare} className="grid md:grid-cols-4 gap-4 items-end">
-            <div className="md:col-span-2">
-              <label className="block text-sm font-medium mb-2 text-theme-text-primary">
-                User Email Address
-              </label>
-              <input
-                type="email"
-                placeholder="collaborator@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="input w-full"
-                required
-                disabled={inviteLoading}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-2 text-theme-text-primary">
-                Role / Access Level
-              </label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as any)}
-                className="w-full p-2 border border-theme-border rounded-lg bg-theme-bg-secondary text-theme-text-primary focus:ring-2 focus:ring-theme-primary-500 focus:border-transparent outline-none h-11"
-                disabled={inviteLoading}
-              >
-                <option value="viewer">Viewer (Read-only)</option>
-                <option value="moderator">Moderator (Write & Push)</option>
-              </select>
-            </div>
-            <div>
-              <button
+    <div ref={root} className="space-y-6">
+      {canManage ? (
+        <Panel>
+          <PanelHeader
+            title="Share access"
+            description="Invite someone who already has a Vibe Message account. They get an email."
+          />
+          <PanelBody>
+            <form
+              onSubmit={onShare}
+              noValidate
+              className="grid gap-4 md:grid-cols-[minmax(0,1fr)_14rem_auto] md:items-start"
+            >
+              <Field label="Email" error={emailError}>
+                {(p) => (
+                  <Input
+                    {...p}
+                    type="email"
+                    autoComplete="off"
+                    placeholder="teammate@example.com"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (emailError) {
+                        setEmailError(null);
+                      }
+                    }}
+                    disabled={sharing}
+                  />
+                )}
+              </Field>
+              <Field label="Role" hint={ROLE_HELP[role]}>
+                {(p) => (
+                  <Select
+                    {...p}
+                    value={role}
+                    onChange={(e) => setRole(e.target.value as ShareRole)}
+                    disabled={sharing}
+                  >
+                    <option value="viewer">Viewer</option>
+                    <option value="moderator">Moderator</option>
+                  </Select>
+                )}
+              </Field>
+              <Button
                 type="submit"
-                disabled={inviteLoading}
-                className="btn-primary w-full h-11 flex items-center justify-center gap-2 font-medium"
+                icon={<RiUserAddLine size={16} />}
+                loading={sharing}
+                className="md:mt-[1.625rem]"
               >
-                <RiUserSharedLine size={18} />
-                {inviteLoading ? 'Sharing...' : 'Share Access'}
-              </button>
-            </div>
-          </form>
-        </div>
+                Share access
+              </Button>
+            </form>
+          </PanelBody>
+        </Panel>
+      ) : (
+        <Callout>Only the owner can invite members, change roles or remove access.</Callout>
       )}
 
-      {/* Members List Table */}
-      <div className="card">
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="text-xl font-semibold text-theme-text-primary flex items-center gap-2">
-            <RiUserSharedLine className="text-theme-primary-500" />
-            Authorized Collaborators ({members?.length ?? 0})
-          </h2>
-          <button
-            onClick={() => dispatch(fetchAppMembers(appId))}
-            className="text-sm font-medium text-theme-primary-500 hover:text-theme-primary-600 focus:outline-none flex items-center gap-1"
-          >
-            <RiRefreshLine size={16} />
-            Refresh
-          </button>
-        </div>
+      <Panel>
+        <PanelHeader
+          title="Members"
+          description={
+            fetching && members.length === 0
+              ? 'Loading members'
+              : `${members.length} ${members.length === 1 ? 'person has' : 'people have'} access to this app.`
+          }
+          actions={
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={<RiRefreshLine size={16} />}
+              onClick={() => void load()}
+              disabled={fetching}
+            >
+              Refresh
+            </Button>
+          }
+        />
 
-        {loading && (members?.length ?? 0) === 0 ? (
-          <TableSkeleton rows={3} cols={4} />
+        {loadError && members.length === 0 ? (
+          <PanelBody>
+            <Callout
+              tone="bad"
+              title="Members could not be loaded"
+              action={
+                <Button variant="secondary" size="sm" onClick={() => void load()}>
+                  Try again
+                </Button>
+              }
+            >
+              {loadError}
+            </Callout>
+          </PanelBody>
+        ) : fetching && members.length === 0 ? (
+          <SkeletonRows rows={3} />
+        ) : sorted.length === 0 ? (
+          <EmptyState
+            icon={<RiTeamLine size={22} />}
+            title="No members yet"
+            description={
+              canManage
+                ? 'Share access above to let a teammate work on this app.'
+                : 'Only the owner can add members.'
+            }
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-theme-border text-sm text-theme-text-secondary">
-                  <th className="p-4 font-medium">Collaborator</th>
-                  <th className="p-4 font-medium">Email</th>
-                  <th className="p-4 font-medium">Role</th>
-                  {isOwnerOrSuper && <th className="p-4 font-medium text-right">Actions</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {members.map((member) => {
-                  const isMemberOwner = member.role === 'owner';
-                  return (
-                    <tr
-                      key={member.id}
-                      className="border-b border-theme-border hover:bg-theme-bg-secondary/50 transition-colors"
-                    >
-                      <td className="p-4 font-semibold text-theme-text-primary text-sm">
-                        {member.name}
-                      </td>
-                      <td className="p-4 font-mono text-sm text-theme-text-secondary">
-                        {member.email}
-                      </td>
-                      <td className="p-4">
-                        {isMemberOwner ? (
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-400 border border-blue-200 dark:border-blue-800/50">
-                            Creator & Owner
-                          </span>
-                        ) : isOwnerOrSuper ? (
-                          <select
-                            value={member.role}
-                            onChange={(e) => handleRoleChange(member.id, e.target.value as any)}
-                            disabled={actionLoadingId === member.id}
-                            className="p-1 px-2 border border-theme-border rounded bg-theme-bg-secondary text-theme-text-primary text-xs font-medium focus:ring-1 focus:ring-theme-primary-500 outline-none"
-                          >
-                            <option value="viewer">Viewer (Read-only)</option>
-                            <option value="moderator">Moderator</option>
-                          </select>
-                        ) : (
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${
-                              member.role === 'moderator'
-                                ? 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400 border-green-200 dark:border-green-800/50'
-                                : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-400 border-gray-200 dark:border-gray-700'
-                            }`}
-                          >
-                            {member.role.charAt(0).toUpperCase() + member.role.slice(1)}
-                          </span>
-                        )}
-                      </td>
-                      {isOwnerOrSuper && (
-                        <td className="p-4 text-right">
-                          {!isMemberOwner && (
-                            <button
-                              onClick={() => handleRemoveClick(member.id, member.name)}
-                              disabled={actionLoadingId === member.id}
-                              className="text-red-500 hover:text-red-700 dark:hover:text-red-400 p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors disabled:opacity-50"
-                              title="Revoke Access"
-                            >
-                              <RiDeleteBinLine size={16} />
-                            </button>
-                          )}
-                        </td>
+          <Table>
+            <THead>
+              <TR>
+                <TH>Member</TH>
+                <TH>Role</TH>
+                <TH className="hidden md:table-cell">Added</TH>
+                {canManage && (
+                  <TH className="text-right">
+                    <span className="sr-only">Actions</span>
+                  </TH>
+                )}
+              </TR>
+            </THead>
+            <TBody>
+              {sorted.map((m) => {
+                const isOwner = m.role === 'owner';
+                const isMe = !!user && user.email === m.email;
+                return (
+                  <TR key={m.id} data-member={m.id}>
+                    <TD>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <Avatar name={m.name} email={m.email} size={32} />
+                        <div className="min-w-0">
+                          <p className="flex items-center gap-2 truncate font-semibold text-ink">
+                            <span className="truncate">{m.name}</span>
+                            {isMe && <Badge>You</Badge>}
+                          </p>
+                          <p className="truncate text-xs text-ink-muted">{m.email}</p>
+                        </div>
+                      </div>
+                    </TD>
+                    <TD>
+                      {isOwner ? (
+                        <Badge tone="primary">Owner</Badge>
+                      ) : canManage ? (
+                        <Select
+                          aria-label={`Role for ${m.name}`}
+                          value={m.role}
+                          onChange={(e) => void onRoleChange(m, e.target.value as ShareRole)}
+                          disabled={rowBusy === m.id}
+                          className="h-8 w-36 text-xs"
+                        >
+                          <option value="viewer">Viewer</option>
+                          <option value="moderator">Moderator</option>
+                        </Select>
+                      ) : (
+                        <Badge>{m.role === 'moderator' ? 'Moderator' : 'Viewer'}</Badge>
                       )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                    </TD>
+                    <TD className="hidden whitespace-nowrap text-ink-soft md:table-cell">
+                      <span className="tabular">{formatDate(m.joined_at)}</span>
+                    </TD>
+                    {canManage && (
+                      <TD className="text-right">
+                        {!isOwner && (
+                          <IconButton
+                            label={`Remove ${m.name}`}
+                            size="sm"
+                            tone="danger"
+                            disabled={rowBusy === m.id}
+                            onClick={() => {
+                              setToRemove(m);
+                              setRemoveOpen(true);
+                            }}
+                          >
+                            <RiDeleteBinLine size={16} />
+                          </IconButton>
+                        )}
+                      </TD>
+                    )}
+                  </TR>
+                );
+              })}
+            </TBody>
+          </Table>
         )}
-      </div>
+      </Panel>
 
-      {/* Confirm Remove Collaborator Modal */}
-      <ConfirmModal
-        isOpen={showConfirmModal}
-        onClose={() => {
-          setShowConfirmModal(false);
-          setMemberToRemove(null);
-        }}
-        onConfirm={handleRemoveConfirm}
-        loading={actionLoadingId !== null}
-        title="Remove Collaborator?"
-        description={`Are you sure you want to remove ${memberToRemove?.name || 'this collaborator'} from this app? They will lose all access immediately.`}
-        confirmLabel="Yes, Remove"
-        confirmingLabel="Removing..."
-        variant="danger"
+      <ConfirmDialog
+        open={removeOpen}
+        onClose={() => rowBusy === null && setRemoveOpen(false)}
+        onConfirm={onRemove}
+        loading={toRemove !== null && rowBusy === toRemove.id}
+        title="Remove this member?"
+        description={
+          <>
+            <span className="font-semibold text-ink">{toRemove?.name ?? 'This member'}</span>
+            {toRemove?.email ? ` (${toRemove.email})` : ''} loses access to this app right away. You
+            can share it with them again later.
+          </>
+        }
+        confirmLabel="Remove access"
       />
     </div>
   );
