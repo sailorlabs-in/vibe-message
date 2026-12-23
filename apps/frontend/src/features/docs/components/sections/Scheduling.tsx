@@ -61,41 +61,46 @@ export const Scheduling: React.FC = () => (
         ],
         [
           'More than 24 hours ahead',
-          'Only stored. The per-minute scheduler is meant to queue it once it is due.',
+          'Stored. The per-minute scheduler queues it in the minute it falls due.',
           <M key="m">Notification sent to 0 device(s), 0 failed</M>,
         ],
         [
           'Now or in the past',
-          'Only stored, like the row above.',
+          'Stored and queued by the per-minute scheduler within a minute. Times more than 24 hours in the past are never sent.',
           <M key="m">Notification sent to 0 device(s), 0 failed</M>,
         ],
       ]}
     />
     <Prose>
       <p>
-        The time is not validated. A string that is not a date makes the request fail with a 500
-        error. The dashboard composer lets you choose your browser&apos;s time zone or UTC and
-        refuses times in the past.
+        A <M>scheduledAt</M> that is not a valid date is rejected with a 400{' '}
+        <M>common.validation-error</M>. The dashboard composer lets you choose your browser&apos;s
+        time zone or UTC and refuses times in the past.
       </p>
     </Prose>
 
     <DocHeading id="scheduling-issue" />
-    <Callout tone="bad" title="Notifications more than 24 hours ahead are not delivered">
-      When the per-minute scheduler finds a due notification, it marks it as dispatched before it
-      queues the delivery job, and the delivery job then skips every scheduled notification that is
-      already marked as dispatched. So a notification scheduled more than 24 hours ahead, or with a
-      time in the past, shows up in History at its time but reaches no device and has no logs. Until
-      this is fixed, schedule at most 24 hours ahead: keep the send time in your own database and
-      call <M>/push/send</M> with <M>scheduledAt</M> on the day before, or without it at the time.
-    </Callout>
     <Prose>
-      <p>The same check can also drop a notification scheduled less than 24 hours ahead if:</p>
+      <p>
+        A scheduled notification can be picked up two ways: by its delayed job (when it was created
+        less than 24 hours ahead) and by the per-minute scheduler. Each one is sent once:
+      </p>
       <ul>
         <li>
-          no worker was running at its time, and the minute scheduler reached it before the delayed
-          job did when the worker came back;
+          the scheduler claims a due notification in one atomic update, so two workers never queue
+          it twice, and the delayed job skips a notification the scheduler has already claimed;
         </li>
-        <li>its time is more than 24 hours in the past when a worker next runs.</li>
+        <li>
+          if no worker was running at its time, the scheduler sends it within a minute of a worker
+          starting again, as long as its time is less than 24 hours in the past;
+        </li>
+        <li>
+          when a delivery job is retried, devices that already have a Sent or Delivered log are
+          skipped;
+        </li>
+        <li>
+          retention cleanup never deletes a scheduled notification that has not been sent yet.
+        </li>
       </ul>
     </Prose>
 
@@ -118,9 +123,13 @@ export const Scheduling: React.FC = () => (
         [
           'Mon 10:00 UTC',
           <M key="s">Tue 10:01Z</M>,
-          'More than 24 hours: stored only, not delivered (see the known issue).',
+          'More than 24 hours: stored, then sent by the per-minute scheduler at Tue 10:01 UTC.',
         ],
-        ['Mon 10:00 UTC', <M key="s">Mon 09:00Z</M>, 'In the past: stored only, not delivered.'],
+        [
+          'Mon 10:00 UTC',
+          <M key="s">Mon 09:00Z</M>,
+          'In the past (less than 24 hours): sent by the per-minute scheduler within a minute.',
+        ],
       ]}
     />
     <Prose>
@@ -256,26 +265,25 @@ export const Drip: React.FC = () => (
         behaviours in mind:
       </p>
     </Prose>
-    <Callout tone="signal" title="Saving starts the campaign over">
-      Saving replaces the whole campaign: the old one is switched off and a new one is stored with
-      new steps. Sent logs belong to the old steps, so every device whose steps are already due gets
-      them again at their next send time. Edit a running campaign only when a repeat is acceptable.
-    </Callout>
-    <Callout tone="signal" title="Turning the campaign off hides it">
-      Saving with the switch off stores an inactive campaign, and the Drip tab only loads active
-      ones. After a reload the tab shows a new, empty campaign; turning it on again means entering
-      the steps again.
-    </Callout>
-    <Callout tone="signal" title="A user's other devices also receive the step">
-      A step is addressed to the external user ids of the devices that are due, so it reaches every
-      active device of those users, including browsers that registered later or already got it. Only
-      the due devices are marked as sent.
+    <Callout tone="signal" title="Editing a running campaign">
+      Saving stores the step list again, and each device keeps its sent history by step number. A
+      step that already went to a device is not sent again, even if you change its text; a step you
+      add at the end goes out once each device is due for it. If you reorder steps, the step now at
+      a sent position counts as sent.
     </Callout>
     <Prose>
       <p>
-        Every device must report a valid IANA time zone. Devices registered through the REST API
-        with an unknown name make the database reject the drip query for that app; see{' '}
-        <DocLink to="api-register">register a device</DocLink>.
+        Turning the campaign off keeps it: the Drip tab shows it switched off, and turning it back
+        on and saving resumes it where each device left off. <M>DELETE /apps/:id/drip-campaign</M>{' '}
+        switches it off the same way.
+      </p>
+      <p>
+        A step goes only to the devices that are due for it. A user&apos;s other browsers get it
+        when they are due themselves, based on their own registration date and time zone.
+      </p>
+      <p>
+        Every device must report a valid IANA time zone; registration rejects an unknown name with a
+        400 (see <DocLink to="api-register">register a device</DocLink>).
       </p>
     </Prose>
   </DocSection>

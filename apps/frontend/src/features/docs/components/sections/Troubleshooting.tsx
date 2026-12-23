@@ -347,10 +347,11 @@ export const Troubleshooting: React.FC = () => (
     <DocHeading id="faq-scheduled" />
     <Prose>
       <p>
-        Check how far ahead it was scheduled. Notifications scheduled more than 24 hours ahead, or
-        with a time in the past, are currently stored but never delivered; they appear in History at
-        their time with no device logs. See <DocLink to="scheduling-issue">the known issue</DocLink>{' '}
-        for the workaround. Within 24 hours, check that a worker was running at the scheduled time.
+        Check that a worker is running: scheduled notifications are sent by the worker, either by
+        their delayed job or by the per-minute scheduler. A notification whose time passed while no
+        worker was running is sent within a minute of a worker starting, unless its time is more
+        than 24 hours in the past. See{' '}
+        <DocLink to="scheduling-issue">how each push is sent once</DocLink>.
       </p>
     </Prose>
   </DocSection>

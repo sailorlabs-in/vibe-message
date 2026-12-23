@@ -224,8 +224,7 @@ export const RestApi: React.FC = () => (
           type: 'string',
           children: (
             <>
-              IANA name for drip timing, default <M>UTC</M>. It is not validated; an unknown name
-              breaks drip campaigns for the app.
+              IANA name for drip timing, default <M>UTC</M>. An unknown name is rejected with a 400.
             </>
           ),
         },

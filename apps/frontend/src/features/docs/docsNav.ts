@@ -145,7 +145,7 @@ export const DOC_GROUPS: DocGroup[] = [
         title: 'Scheduled notifications',
         subsections: [
           s('scheduling-how', 'How scheduling works'),
-          s('scheduling-issue', 'Known issue: more than 24 hours ahead'),
+          s('scheduling-issue', 'How each push is sent once'),
           s('scheduling-examples', 'Examples'),
           s('scheduling-cancel', 'Listing and cancelling'),
         ],
@@ -157,7 +157,7 @@ export const DOC_GROUPS: DocGroup[] = [
           s('drip-steps', 'Campaigns and steps'),
           s('drip-timing', 'When a step is sent'),
           s('drip-example', 'A worked example'),
-          s('drip-dedupe', 'Duplicates and re-saving'),
+          s('drip-dedupe', 'Editing and turning off'),
         ],
       },
       {

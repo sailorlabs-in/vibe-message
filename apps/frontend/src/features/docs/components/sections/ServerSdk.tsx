@@ -301,9 +301,10 @@ for (let i = 0; i < ids.length; i += 1000) {
         },
       ]}
     />
-    <Callout tone="bad" title="Keep scheduledAt within the next 24 hours">
-      Notifications scheduled further ahead, or in the past, are currently stored but never
-      delivered. Details in <DocLink to="scheduling-issue">the known issue</DocLink>.
+    <Callout tone="signal" title="How far ahead you can schedule">
+      Any time in the future works. Up to 24 hours ahead it is sent at that second; further ahead
+      the per-minute scheduler sends it in the minute it falls due. See{' '}
+      <DocLink to="scheduling-issue">how each push is sent once</DocLink>.
     </Callout>
 
     <DocHeading id="server-response" />
