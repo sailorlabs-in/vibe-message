@@ -14,55 +14,103 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Copy environment files and export to GITHUB_ENV
+      - name: Load environment files (GitHub Secrets first, local .env fallback)
+        env:
+          GH_SECRETS_JSON: ${{ toJSON(secrets) }}
+          HOST_ROOT: /home/umangsailor/vibe-message
         run: |
-          echo "Copying .env files from host workspace to runner workspace..."
-          
-          # Create target directories if they don't exist
-          mkdir -p apps/frontend
-          
-          # Copy the backend environment configuration (one root .env shared by
-          # the gateway and the worker; the legacy apps/server/.env still works)
-          HOST_ROOT="/home/umangsailor/vibe-message"
-          if [ -f "$HOST_ROOT/.env" ]; then
-            cp "$HOST_ROOT/.env" ./.env
-            echo "Copied root .env successfully."
-          elif [ -f "$HOST_ROOT/apps/server/.env" ]; then
-            cp "$HOST_ROOT/apps/server/.env" ./.env
-            echo "Copied legacy apps/server/.env to the root .env."
-          else
-            echo "Warning: Host backend .env not found."
-          fi
-          
-          # Copy frontend environment configuration
-          if [ -f "/home/umangsailor/vibe-message/apps/frontend/.env" ]; then
-            cp /home/umangsailor/vibe-message/apps/frontend/.env ./apps/frontend/.env
-            echo "Copied frontend .env successfully."
-          else
-            echo "Warning: Host frontend .env not found."
-          fi
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
 
-          echo "Exporting host .env variables to GITHUB_ENV..."
-          
-          # Export backend envs
-          if [ -f "./.env" ]; then
-            while IFS= read -r line || [ -n "$line" ]; do
-              if [[ "$line" =~ ^[A-Za-z0-9_]+= ]]; then
-                echo "$line" | tr -d '\r' >> "$GITHUB_ENV"
-              fi
-            done < "./.env"
-            echo "Exported backend environment variables."
-          fi
-          
-          # Export frontend envs
-          if [ -f "./apps/frontend/.env" ]; then
-            while IFS= read -r line || [ -n "$line" ]; do
-              if [[ "$line" =~ ^[A-Za-z0-9_]+= ]]; then
-                echo "$line" | tr -d '\r' >> "$GITHUB_ENV"
-              fi
-            done < "./apps/frontend/.env"
-            echo "Exported frontend environment variables."
-          fi
+          def parse_env_file(path: Path) -> dict[str, str]:
+              data: dict[str, str] = {}
+              if not path.is_file():
+                  return data
+              for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                  line = raw.rstrip("\r")
+                  stripped = line.strip()
+                  if not stripped or stripped.startswith("#") or "=" not in line:
+                      continue
+                  key, val = line.split("=", 1)
+                  key = key.strip()
+                  if key and key.replace("_", "").isalnum() and not key[0].isdigit():
+                      data[key] = val
+              return data
+
+          def is_internal_github_key(key: str) -> bool:
+              return key == "GITHUB_TOKEN" or key.startswith(("GITHUB_", "ACTIONS_", "RUNNER_"))
+
+          def write_env_file(path: Path, data: dict[str, str]) -> None:
+              if not data:
+                  return
+              path.parent.mkdir(parents=True, exist_ok=True)
+              lines = []
+              for key in sorted(data):
+                  # Escape real newlines so --from-env-file / dotenv stay single-line (e.g. PEM keys)
+                  val = data[key].replace("\r\n", "\\n").replace("\n", "\\n").replace("\r", "\\n")
+                  lines.append(f"{key}={val}")
+              path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+              os.chmod(path, 0o600)
+
+          host_root = Path(os.environ["HOST_ROOT"])
+
+          # 1. Start with local .env files as the fallback base
+          backend_local_path = next(
+              (p for p in (host_root / ".env", host_root / "apps/server/.env") if p.is_file()),
+              None,
+          )
+          backend = parse_env_file(backend_local_path) if backend_local_path else {}
+          frontend = parse_env_file(host_root / "apps/frontend/.env")
+          demo = parse_env_file(host_root / "apps/notification-demo/.env")
+
+          print(f"Local backend fallback: {backend_local_path or 'none'} ({len(backend)} keys)")
+          print(f"Local frontend fallback: {len(frontend)} keys")
+          print(f"Local demo fallback: {len(demo)} keys")
+
+          # 2. Overlay every non-empty GitHub Secret (including newly added ones).
+          #    Keys only present locally (or empty in GitHub) stay from local .env.
+          raw_secrets = os.environ.get("GH_SECRETS_JSON", "")
+          gh_secrets: dict[str, object] = {}
+          if raw_secrets:
+              try:
+                  parsed = json.loads(raw_secrets)
+                  if isinstance(parsed, dict):
+                      gh_secrets = parsed
+              except json.JSONDecodeError as exc:
+                  print(f"Warning: could not parse GH_SECRETS_JSON ({exc}); using local .env only.")
+
+          gh_backend, gh_frontend, gh_demo = 0, 0, 0
+          for key, value in gh_secrets.items():
+              if is_internal_github_key(key) or not isinstance(value, str) or value == "":
+                  continue
+              if not (key.replace("_", "").isalnum() and not key[0].isdigit()):
+                  continue
+              if key.startswith("VITE_"):
+                  frontend[key] = value
+                  gh_frontend += 1
+              elif key.startswith("NEXT_PUBLIC_"):
+                  demo[key] = value
+                  gh_demo += 1
+              else:
+                  backend[key] = value
+                  gh_backend += 1
+
+          print(
+              f"Applied GitHub Secrets: backend={gh_backend}, "
+              f"frontend={gh_frontend}, demo={gh_demo}"
+          )
+
+          # 3. Write merged files for Docker builds and Kubernetes secret generation
+          write_env_file(Path(".env"), backend)
+          write_env_file(Path("apps/frontend/.env"), frontend)
+          write_env_file(Path("apps/notification-demo/.env"), demo)
+          print(
+              f"Final merged counts: backend={len(backend)}, "
+              f"frontend={len(frontend)}, demo={len(demo)}"
+          )
+          PY
 
       - name: Deploy changed components
         run: |
@@ -104,7 +152,7 @@ jobs:
           # Check which apps or shared libraries or root files changed.
           # Workspace-wide inputs (lockfile, Nx/TS config, scripts) rebuild every image.
           SHARED='package\.json|package-lock\.json|nx\.json|tsconfig\.base\.json|\.dockerignore|update-component\.sh|deploy-vibe\.sh'
-          if echo "$CHANGED_FILES" | grep -qE "^(apps/frontend/|libs/sdk/|$SHARED)"; then
+          if echo "$CHANGED_FILES" | grep -qE "^(apps/frontend/|libs/sdk/|k8s/frontend-|$SHARED)"; then
             UPDATE_FRONTEND=true
           fi
           # The gateway image also bundles the frontend build (self-hosted static serving)
@@ -115,7 +163,7 @@ jobs:
           if echo "$CHANGED_FILES" | grep -qE "^(apps/worker-service/|libs/|k8s/worker-|k8s/backend-(secret|configmap)|$SHARED)"; then
             UPDATE_WORKER=true
           fi
-          if echo "$CHANGED_FILES" | grep -qE "^(apps/notification-demo/|libs/sdk/|$SHARED)"; then
+          if echo "$CHANGED_FILES" | grep -qE "^(apps/notification-demo/|libs/sdk/|k8s/demo-|$SHARED)"; then
             UPDATE_DEMO=true
           fi
           
@@ -138,3 +186,7 @@ jobs:
             echo "Updating Demo App..."
             ./update-component.sh demo
           fi
+
+      - name: Clean up temporary environment files
+        if: always()
+        run: rm -f ./.env ./apps/frontend/.env ./apps/notification-demo/.env

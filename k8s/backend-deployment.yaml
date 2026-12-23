@@ -29,10 +29,13 @@ spec:
             - configMapRef:
                 name: backend-config
           env:
-            # Explicit, so a GATEWAY_PORT copied from .env into the secret
-            # cannot move the gateway off the port the Service targets.
+            # Explicit, so a GATEWAY_PORT or NOTIFICATION_URL copied from .env
+            # cannot move the gateway off the port/prefix this cluster uses
+            # (cloud production serves without the /api prefix).
             - name: GATEWAY_PORT
               value: "3300"
+            - name: NOTIFICATION_URL
+              value: "http://127.0.0.1:3300"
           resources:
             requests:
               memory: "128Mi"

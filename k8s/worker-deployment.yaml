@@ -34,6 +34,11 @@ spec:
           env:
             - name: WORKER_PORT
               value: "3201"
+            # Reach the gateway Service directly (cloud production serves
+            # without the /api prefix). Without this the worker defaults to
+            # http://localhost:3201/api, which points at itself.
+            - name: NOTIFICATION_URL
+              value: "http://backend:3300"
           resources:
             requests:
               memory: "128Mi"

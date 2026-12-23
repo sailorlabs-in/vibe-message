@@ -51,8 +51,7 @@ fi
 
 echo "Creating backend-secret for Kubernetes..."
 cp "$ENV_FILE" .env.k8s
-sed -i "s/localhost/$HOST_IP/g" .env.k8s
-sed -i "s/127.0.0.1/$HOST_IP/g" .env.k8s
+sed -i -E "/^(DATABASE_URL|REDIS_HOST|REDIS_URL)=/ { s/localhost/$HOST_IP/g; s/127\.0\.0\.1/$HOST_IP/g; }" .env.k8s
 
 kubectl apply -f k8s/namespace.yaml
 

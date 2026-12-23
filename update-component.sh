@@ -36,8 +36,7 @@ refresh_backend_config() {
             HOST_IP="host.docker.internal"
         fi
         cp "$ENV_FILE" .env.k8s
-        sed -i "s/localhost/$HOST_IP/g" .env.k8s
-        sed -i "s/127.0.0.1/$HOST_IP/g" .env.k8s
+        sed -i -E "/^(DATABASE_URL|REDIS_HOST|REDIS_URL)=/ { s/localhost/$HOST_IP/g; s/127\.0\.0\.1/$HOST_IP/g; }" .env.k8s
         kubectl create secret generic backend-secret \
             --from-env-file=.env.k8s \
             -n $NAMESPACE --dry-run=client -o yaml | kubectl apply -f -
@@ -104,11 +103,25 @@ docker build -f $DOCKERFILE -t $IMAGE .
 echo "Step 2/3: Loading image into KIND cluster '$CLUSTER_NAME'..."
 kind load docker-image $IMAGE --name $CLUSTER_NAME
 
-echo "Step 3/3: Restarting Kubernetes deployment to pick up the new image..."
-if [ "$DEPLOYMENT" = "worker" ]; then
-  # Creates the worker deployment on clusters set up before the gateway/worker split
-  kubectl apply -f k8s/worker-deployment.yaml
-fi
+echo "Step 3/3: Applying manifest and restarting Kubernetes deployment to pick up the new image..."
+case $DEPLOYMENT in
+  backend)
+    # Apply updated backend manifests (e.g. envFrom, GATEWAY_PORT, NOTIFICATION_URL)
+    # for clusters set up before the gateway/worker split.
+    kubectl apply -f k8s/backend-service.yaml
+    kubectl apply -f k8s/backend-deployment.yaml
+    ;;
+  worker)
+    # Creates the worker deployment on clusters set up before the gateway/worker split.
+    kubectl apply -f k8s/worker-deployment.yaml
+    ;;
+  frontend)
+    kubectl apply -f k8s/frontend-deployment.yaml
+    ;;
+  demo)
+    kubectl apply -f k8s/demo-deployment.yaml
+    ;;
+esac
 kubectl rollout restart deployment/$DEPLOYMENT -n $NAMESPACE
 
 echo "✅ Update initiated for $COMPONENT. Kubernetes is restarting the pods."
