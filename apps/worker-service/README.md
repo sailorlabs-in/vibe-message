@@ -2,7 +2,7 @@
 
 NestJS background processor of Vibe Message. It consumes every BullMQ queue the gateway produces and owns all repeatable jobs. Architecture rules: [`AGENTS.md`](../../AGENTS.md).
 
-- Port: `WORKER_PORT` (default `3201`), exposing only `GET /health`.
+- Port: `WORKER_PORT` (default `3203` in development; Docker/k8s set `3201`), exposing only `GET /health`.
 - Shares the root `.env`, the database (`@vibe-message/database`, migrations run on boot) and Redis with the gateway.
 - VAPID keys come from `@vibe-message/web-push`, so gateway and worker always use the same pair.
 

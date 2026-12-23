@@ -10,7 +10,7 @@ Features (all shipped):
 
 - **Apps and credentials.** Each app gets a public app id (`app_…`), a public key (client SDK) and a secret key (`sk_…`, server SDK only). The owner can rotate the secret, deactivate (`is_active`) or delete the app. Apps are counted against the user's **app limit**.
 - **VAPID web push.** One VAPID key pair per installation, served at `GET /sdk/vapid-public-key`. If no real keys are configured, a pair is generated once and shared through Redis so the gateway and worker always agree.
-- **Device registration through the SDK.** The browser SDK subscribes through `PushManager`, then registers `{ externalUserId, subscription, timezone }` for the app. A device is a `device_tokens` row; registering resets its drip anchor date. Expired subscriptions (HTTP 410) are deactivated automatically.
+- **Device registration through the SDK.** The browser SDK subscribes through `PushManager`, then registers `{ externalUserId, subscription, timezone }` for the app. A device is a `device_tokens` row; `drip_anchor_date` is set when a new device is first registered (re-registering keeps the existing anchor date). Expired subscriptions (HTTP 410 or 404) are deactivated automatically.
 - **External user targeting.** A push goes to every active device of the app, or only to the devices whose `external_user_id` is in `targets.externalUserIds`. Silent (data-only) pushes are supported.
 - **Scheduled notifications.** `scheduledAt` stores an absolute time; pushes due within 24 hours become delayed BullMQ jobs, later ones are picked up by the per-minute scheduler. Upcoming pushes are listed in the app's "Scheduled" tab.
 - **Drip campaigns.** One campaign per app with ordered steps (`delay_days`, a local send time, a payload). The per-minute scheduler sends each step to each device when the device's own **timezone** reaches the step time and `drip_anchor_date + delay_days` has passed; `drip_sent_logs` prevents duplicates.
@@ -31,13 +31,13 @@ Planned, not shipped: the roadmaps in `ai_implementation_plans/` (intelligent de
 
 It is an **Nx monorepo** using **npm workspaces** with one root lockfile:
 
-| Project                           | Path                     | Stack                                                              | Port                                                        |
-| --------------------------------- | ------------------------ | ------------------------------------------------------------------ | ----------------------------------------------------------- |
-| `@vibe-message/gateway`           | `apps/gateway`           | NestJS 11, TypeORM, BullMQ producer, Swagger                       | `GATEWAY_PORT` → `PORT` → 3200 (`/api`, Swagger at `/docs`) |
-| `@vibe-message/worker-service`    | `apps/worker-service`    | NestJS 11, BullMQ consumers, web-push, Nodemailer + EJS            | `WORKER_PORT` → 3201 (`GET /health` only)                   |
-| `@vibe-message/frontend`          | `apps/frontend`          | Vite 5, React 18, Redux Toolkit, React Router 6, Tailwind 3, Axios | 3001                                                        |
-| `@vibe-message/notification-demo` | `apps/notification-demo` | Next.js 16, React 19, Tailwind 4, `vibe-message` SDK               | 3202                                                        |
-| `vibe-message`                    | `libs/sdk`               | TypeScript, rollup; **published to npm**                           | —                                                           |
+| Project                           | Path                     | Stack                                                              | Port                                                                 |
+| --------------------------------- | ------------------------ | ------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `@vibe-message/gateway`           | `apps/gateway`           | NestJS 11, TypeORM, BullMQ producer, Swagger                       | `GATEWAY_PORT` → `PORT` → 3201 (`/api`, Swagger at `/docs`)          |
+| `@vibe-message/worker-service`    | `apps/worker-service`    | NestJS 11, BullMQ consumers, web-push, Nodemailer + EJS            | `WORKER_PORT` → 3203 in dev, 3201 in containers (`GET /health` only) |
+| `@vibe-message/frontend`          | `apps/frontend`          | Vite 5, React 18, Redux Toolkit, React Router 6, Tailwind 3, Axios | 3200                                                                 |
+| `@vibe-message/notification-demo` | `apps/notification-demo` | Next.js 16, React 19, Tailwind 4, `vibe-message` SDK               | 3202                                                                 |
+| `vibe-message`                    | `libs/sdk`               | TypeScript, rollup; **published to npm**                           | —                                                                    |
 
 Infrastructure: PostgreSQL (all data), Redis (BullMQ, rate limiting, app cache, auth tokens, shared VAPID keys).
 
@@ -100,7 +100,7 @@ apps/
       email/               mail processor + mailer service (SMTP from env, else system_settings)
       notifications/       internal-notification sender (cron failure alerts)
       health/              GET /health
-  frontend/src/            features/<domain>/, components/ (shared UI), store/, utils/, hooks/, context/, constants/, styles/
+  frontend/src/            features/<domain>/, components/ (ui kit, layout, system), store/ (RTK Query api + auth slice), lib/ (gsap), utils/, context/, constants/, styles/
   notification-demo/       Next.js demo: app/, lib/, public/push-sw.js
 libs/                      each one is an npm workspace package
   sdk/                     vibe-message (npm): client + server SDK, `npx vibe-message init` CLI
@@ -190,12 +190,12 @@ Errors on these routes keep `success: false` and `message`; clients may also rea
 
 Queues (`@vibe-message/queues`, Redis names are a contract with running deployments):
 
-| Constant                    | Redis name          | Jobs                                                       | Producer                                   |
-| --------------------------- | ------------------- | ---------------------------------------------------------- | ------------------------------------------ |
-| `QueueNames.PUSH`           | `push-notification` | `deliver-push` `{ notificationId, appId, targetUserIds? }` | gateway (send, schedule), worker scheduler |
-| `QueueNames.SCHEDULER_CRON` | `scheduler-cron`    | `midnight-cleanup`, `timezone-drip-scheduler` (repeatable) | worker on boot                             |
-| `QueueNames.MAIL`           | `mail-queue`        | `send-mail` `{ to, template, data }`                       | gateway email service                      |
-| `QueueNames.HTTP_CRON`      | `http-cron-queue`   | `execute-http-cron` `{ cronJobId, isManual? }`             | gateway (CRUD, run now), worker on boot    |
+| Constant                    | Redis name          | Jobs                                                                                         | Producer                                   |
+| --------------------------- | ------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `QueueNames.PUSH`           | `push-notification` | `deliver-push` `{ notificationId, appId, targetUserIds?, fromScheduler?, targetDeviceIds? }` | gateway (send, schedule), worker scheduler |
+| `QueueNames.SCHEDULER_CRON` | `scheduler-cron`    | `midnight-cleanup`, `timezone-drip-scheduler` (repeatable)                                   | worker on boot                             |
+| `QueueNames.MAIL`           | `mail-queue`        | `send-mail` `{ to, template, data }`                                                         | gateway email service                      |
+| `QueueNames.HTTP_CRON`      | `http-cron-queue`   | `execute-http-cron` `{ cronJobId, isManual? }`                                               | gateway (CRUD, run now), worker on boot    |
 
 - The gateway only **produces** jobs. All consumers and repeatable registrations live in `worker-service`. Repeatable scheduler ids: `system-midnight-cleanup` (`0 0 * * *`), `system-timezone-scheduler` (`* * * * *`), `http-cron-<id>` (the job's own cron and timezone).
 - Push delivery concurrency comes from `PUSH_WORKER_CONCURRENCY` (default 5). On boot the push worker drains the legacy Redis list `vibe:push_queue` into BullMQ.
@@ -218,17 +218,22 @@ src/
     profile/           account, security, notifications, enterprise key, system settings (super admin), danger zone
     admin/             pending-approval screen, super-admin user management
     notifications/     NotificationContext: registers the browser on the internal app with the vibe-message SDK
-  components/          UI shared by several features (layout, common)
+  components/          ui/ (the Dispatch kit: buttons, fields, tables, modals, CodeBlock + highlighter,
+                       DispatchLoader, RouteTransition), layout/ (marketing, auth, app shells, logo), system/
   context/             auth, system (public settings), theme
-  store/               Redux Toolkit store and slices (auth, apps, admin, drip)
-  utils/               API clients (ApiRequest.ts, api.ts), system service, crypto, icons
-  constants/, hooks/, types/, styles/
+  store/               Redux Toolkit store: api/ (RTK Query, one file per domain) and slices/authSlice (session only)
+  lib/gsap.ts          GSAP + plugin registration, shared durations/eases, reduced-motion helper
+  utils/               api.ts (axios instance used by RTK Query and the auth thunks), cn, crypto, icons
+  constants/, types/, styles/
 ```
 
 - Keep `App.tsx` route-only. Put screen logic in `features/`. A component used by one feature lives there and moves to `components/` once a second feature needs it.
 - Imports: use `./x` inside the same folder and `@/...` (maps to `src/`) for everything else. Do not write `../../` chains.
-- API base URL: `VITE_API_URL` (absolute URL or `/api`). In dev, Vite proxies `/api` to `VITE_BACKEND_URL` (default `http://localhost:3200`). `VITE_ADMIN_APP_ID` / `VITE_ADMIN_PUBLIC_KEY` identify the internal notifications app.
-- Read errors from `error.response.data.message` for display, and branch on `error.response.data.errorCode`, never on message text.
+- API base URL: `VITE_API_URL` (absolute URL or `/api`). In dev, Vite proxies `/api` to `VITE_BACKEND_URL` (default `http://localhost:3201`). `VITE_ADMIN_APP_ID` / `VITE_ADMIN_PUBLIC_KEY` identify the internal notifications app.
+- **Design:** `apps/frontend/DESIGN.md` is the contract (tokens, type, kit, motion). Read it before building UI; use the kit in `components/ui` and the tokens, never raw hex or the removed `theme-*` classes.
+- **Data:** every server call outside sign-in goes through RTK Query (`src/store/api/`, see its README). Add endpoints with `injectEndpoints` in the domain file, give them cache tags, and use the generated hooks in components. Default cache is 60 s (`CACHE_TIME`); the cache is reset on login, sign-up and logout. Only `loginUser`, `signupUser` and `getCurrentUser` stay as thunks in `authSlice`. Do not add new slices for server data.
+- Read errors with `getApiErrorMessage(error)` for display and branch on `getApiErrorCode(error)` (the server's `errorCode`), never on message text.
+- **Motion:** GSAP through `@/lib/gsap` and `useGSAP` with a `scope`; transforms and opacity only, a reduced-motion fallback, and no horizontal overflow at any width.
 - The frontend uses the `vibe-message` workspace package; it no longer vendors a copy of the SDK.
 - Verify with `npx nx build @vibe-message/frontend` and lint.
 

@@ -34,7 +34,8 @@ export class PushDispatchService {
     appId: number,
     notification: NotificationPayload,
     targetUserIds?: string[],
-    scheduledAt?: Date | string
+    scheduledAt?: Date | string,
+    targetDeviceIds?: number[]
   ): Promise<PushDispatchResult> {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
@@ -80,6 +81,7 @@ export class PushDispatchService {
           notificationId: savedNotification.id,
           appId,
           targetUserIds,
+          ...(targetDeviceIds?.length ? { targetDeviceIds } : {}),
         },
         {
           jobId: `push-${savedNotification.id}`,

@@ -53,7 +53,7 @@ export class HttpCronSyncService implements OnModuleInit {
     try {
       await this.httpCronQueue.upsertJobScheduler(
         schedulerId,
-        { pattern: cronJob.schedule },
+        { pattern: cronJob.schedule, tz: cronJob.timezone || 'UTC' },
         {
           name: HttpCronJobs.EXECUTE,
           data: {

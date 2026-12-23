@@ -21,9 +21,14 @@ export class DripService {
     private readonly dataSource: DataSource
   ) {}
 
+  /**
+   * The app's current campaign: the newest one, active or not. Saving deactivates every older
+   * campaign, so the newest row is the one the dashboard edits; a campaign saved with the switch
+   * off must still come back (with `is_active: false`) instead of disappearing.
+   */
   async getDripCampaign(internalAppId: number): Promise<DripCampaignWithSteps | null> {
     const campaign = await this.campaignRepository.findOne({
-      where: { app_id: internalAppId, is_active: true },
+      where: { app_id: internalAppId },
       order: { created_at: 'DESC' },
       relations: ['steps'],
     });
@@ -72,6 +77,20 @@ export class DripService {
         });
         insertedSteps.push(await queryRunner.manager.save(newStep));
       }
+
+      // Re-saving creates new step rows. Carry each device's sent history over by step number so
+      // steps that already went out are not sent again.
+      await queryRunner.query(
+        `INSERT INTO drip_sent_logs (drip_step_id, device_token_id)
+         SELECT DISTINCT ns.id, dsl.device_token_id
+         FROM drip_sent_logs dsl
+         JOIN drip_steps os ON os.id = dsl.drip_step_id
+         JOIN drip_campaigns oc ON oc.id = os.campaign_id
+         JOIN drip_steps ns ON ns.campaign_id = $1 AND ns.step_number = os.step_number
+         WHERE oc.app_id = $2 AND oc.id <> $1
+         ON CONFLICT DO NOTHING`,
+        [savedCampaign.id, internalAppId]
+      );
 
       await queryRunner.commitTransaction();
 

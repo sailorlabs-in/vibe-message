@@ -91,7 +91,13 @@ describe('PushProcessor', () => {
 
     const res = await processor.process(job as any);
     expect(job.updateProgress).toHaveBeenCalledWith(10);
-    expect(mockPushDeliveryService.executePushDelivery).toHaveBeenCalledWith(1, 10, ['u1']);
+    expect(mockPushDeliveryService.executePushDelivery).toHaveBeenCalledWith(
+      1,
+      10,
+      ['u1'],
+      undefined,
+      undefined
+    );
     expect(job.updateProgress).toHaveBeenCalledWith(100);
     expect(res).toEqual({ sent: 5, failed: 0 });
   });

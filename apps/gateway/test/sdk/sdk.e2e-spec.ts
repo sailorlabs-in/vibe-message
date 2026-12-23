@@ -104,4 +104,21 @@ describe('SDK & Device Subscriber APIs (E2E)', () => {
     expect([200, 201]).toContain(res.status);
     expect(res.body.success).toBe(true);
   });
+
+  it('POST /api/sdk/register-device - rejects invalid IANA timezone', async () => {
+    const encryptedPayload = encryptPayload(
+      {
+        publicKey,
+        externalUserId: `${testUserId}-badtz`,
+        subscription: mockSubscription,
+        timezone: 'Mars/Olympus_Mons',
+      },
+      publicKey
+    );
+    const res = await request(t.server).post('/api/sdk/register-device').send({
+      appId: publicAppId,
+      payload: encryptedPayload,
+    });
+    expect(res.status).toBe(400);
+  });
 });

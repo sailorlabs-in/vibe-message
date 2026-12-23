@@ -197,9 +197,11 @@ export class AuthService {
 
     const user = await this.findUserOrFail(parseInt(userIdStr, 10));
 
-    // A verified email approves the account
-    user.status = UserStatus.APPROVED;
-    await this.userRepository.save(user);
+    // A verified email approves a PENDING account only (never un-bans a BANNED user).
+    if (user.status === UserStatus.PENDING) {
+      user.status = UserStatus.APPROVED;
+      await this.userRepository.save(user);
+    }
 
     await this.redisService.client.del(redisKey);
 

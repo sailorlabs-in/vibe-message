@@ -2,7 +2,7 @@
 
 NestJS HTTP API of Vibe Message: the dashboard API, the SDK API and push intake. It stores rows and **enqueues** BullMQ jobs; delivery, mail and cron execution happen in [`apps/worker-service`](../worker-service/README.md). Architecture rules: [`AGENTS.md`](../../AGENTS.md).
 
-- Port: `GATEWAY_PORT`, falling back to `PORT`, then `3200`.
+- Port: `GATEWAY_PORT`, falling back to `PORT`, then `3201`.
 - Prefix: `/api`, except in cloud production (`NODE_ENV=production`, not self-hosted), where the ingress strips `/api`.
 - Swagger: `/docs` (basic auth `SWAGGER_USER` / `SWAGGER_PASS`). In self-hosted mode the licensing routes are hidden.
 - Boot: in self-hosted mode verifies `ENTERPRISE_KEY` against `VIBE_MAIN_SERVER_URL/user/verify-license` and exits on failure; runs migrations; seeds the super admin and the internal `Admin Panel Notifications` app; encrypts any legacy plain-text notification payloads; serves `apps/frontend/dist` when self-hosted.

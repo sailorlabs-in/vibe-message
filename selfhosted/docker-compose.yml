@@ -57,7 +57,24 @@ x-backend-env: &backend-env
   SMTP_PASS: ${SMTP_PASS:-}
   SMTP_FROM: ${SMTP_FROM:-}
 
-  ALLOWED_ORIGINS: '*'
+  # Logging, rate limiting and worker tuning
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  THROTTLE_TTL: ${THROTTLE_TTL:-60}
+  THROTTLE_LIMIT: ${THROTTLE_LIMIT:-100}
+  PUSH_WORKER_CONCURRENCY: ${PUSH_WORKER_CONCURRENCY:-5}
+
+  # Swagger basic auth (leave SWAGGER_PASS empty to disable /docs access)
+  SWAGGER_USER: ${SWAGGER_USER:-swagger-admin}
+  SWAGGER_PASS: ${SWAGGER_PASS:-}
+
+  # Internal admin notifications app
+  ADMIN_APP_ID: ${ADMIN_APP_ID:-vibe_admin_app_id}
+  ADMIN_SECRET_KEY: ${ADMIN_SECRET_KEY:-}
+  ADMIN_PUBLIC_KEY: ${ADMIN_PUBLIC_KEY:-}
+
+  # Browser origins and public console URL (used in email links)
+  FRONTEND_URL: ${FRONTEND_URL:-}
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
 
 services:
   vibe-message-selfhosted:

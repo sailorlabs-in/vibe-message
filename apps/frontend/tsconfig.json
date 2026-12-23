@@ -34,6 +34,9 @@
   "include": ["src"],
   "references": [
     {
+      "path": "../../libs/shared-constants"
+    },
+    {
       "path": "./tsconfig.node.json"
     }
   ],

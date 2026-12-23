@@ -13,5 +13,10 @@
     "sync": {
       "ignoredDependencies": ["vibe-message"]
     }
-  }
+  },
+  "references": [
+    {
+      "path": "../../libs/shared-constants/tsconfig.lib.json"
+    }
+  ]
 }

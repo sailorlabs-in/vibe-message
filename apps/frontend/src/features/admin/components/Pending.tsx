@@ -1,113 +1,154 @@
-import React, { useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
-import {
-  RiMailSendLine,
-  RiArrowLeftLine,
-  RiLoader4Line,
-  RiCheckboxCircleFill,
-} from '@remixicon/react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import { RiLogoutBoxRLine, RiMailSendLine } from '@remixicon/react';
+import { Badge, Button } from '@/components/ui';
+import { useSystem } from '@/context/SystemContext';
 import { useAppDispatch, useAppSelector } from '@/store/store';
 import { logoutUser } from '@/store/slices/authSlice';
-import ApiRequest from '@/utils/ApiRequest';
-import toast from 'react-hot-toast';
+import { getApiErrorMessage, isCancelledError, useResendVerificationMutation } from '@/store/api';
+import { AuthHeader } from '@/features/auth/components/AuthHeader';
+import { SuccessMark } from '@/features/auth/components/SuccessMark';
+import { useAuthEntrance } from '@/features/auth/hooks/useAuthMotion';
 
+const RESENT_COOLDOWN_MS = 5000;
+
+/**
+ * Where signed-in users land when their account cannot use the dashboard yet: waiting for
+ * email verification or admin approval, or banned. Also catches users whose stored session
+ * predates their approval (status lives in the JWT, so they must sign in again).
+ */
 export const Pending: React.FC = () => {
+  const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const { user } = useAppSelector((state) => state.auth);
-  const [resending, setResending] = useState(false);
+  const { hideEmailVerification } = useSystem();
+
+  const [resendVerification, { isLoading: resending }] = useResendVerificationMutation();
   const [resent, setResent] = useState(false);
-  const shouldReduceMotion = useReducedMotion();
+  const resentTimer = useRef<number>();
+
+  const isApproved = !!user && (user.status === 'APPROVED' || user.role === 'SUPER_ADMIN');
+  const view =
+    user?.status === 'BANNED'
+      ? 'banned'
+      : isApproved
+        ? 'approved'
+        : hideEmailVerification
+          ? 'approval'
+          : 'verify';
+  const screenRef = useAuthEntrance(view);
+
+  useEffect(() => () => window.clearTimeout(resentTimer.current), []);
+
+  const signOut = () => {
+    navigate('/login', { replace: true });
+    dispatch(logoutUser());
+  };
 
   const handleResend = async () => {
     if (!user?.email) {
       return;
     }
-    setResending(true);
     try {
-      await ApiRequest('/auth/resend-verification', 'post', { email: user.email }, false);
+      await resendVerification({ email: user.email }).unwrap();
       setResent(true);
-      toast.success('Verification email resent successfully!');
-      setTimeout(() => setResent(false), 5000);
-    } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Failed to resend verification email');
-    } finally {
-      setResending(false);
+      toast.success('Verification email sent');
+      window.clearTimeout(resentTimer.current);
+      resentTimer.current = window.setTimeout(() => setResent(false), RESENT_COOLDOWN_MS);
+    } catch (err: unknown) {
+      if (!isCancelledError(err)) {
+        toast.error(getApiErrorMessage(err, 'Could not send the verification email. Try again.'));
+      }
     }
   };
 
-  const easeOut = [0.23, 1, 0.32, 1] as const;
+  const signOutButton = (variant: 'secondary' | 'ghost', label = 'Sign out') => (
+    <Button variant={variant} size="lg" icon={<RiLogoutBoxRLine size={18} />} onClick={signOut}>
+      {label}
+    </Button>
+  );
+
+  if (view === 'banned') {
+    return (
+      <div ref={screenRef}>
+        <Badge tone="bad" dot className="mb-4">
+          Banned
+        </Badge>
+        <AuthHeader title="This account is suspended">
+          An administrator suspended <Email value={user?.email} />. You cannot open the dashboard or
+          send notifications. If you think this is a mistake, contact the administrator.
+        </AuthHeader>
+        {signOutButton('secondary')}
+      </div>
+    );
+  }
+
+  if (view === 'approved') {
+    return (
+      <div ref={screenRef}>
+        <SuccessMark />
+        <AuthHeader title="Your account is approved">
+          Sign in again to open your dashboard. Your current session was created before the
+          approval.
+        </AuthHeader>
+        <Button size="lg" className="w-full" onClick={signOut}>
+          Sign in again
+        </Button>
+      </div>
+    );
+  }
+
+  if (view === 'approval') {
+    return (
+      <div ref={screenRef}>
+        <Badge tone="signal" dot className="mb-4">
+          Pending approval
+        </Badge>
+        <AuthHeader title="Waiting for approval">
+          An administrator reviews new accounts. We will let you know at{' '}
+          <Email value={user?.email} /> once yours is approved. Then sign in again.
+        </AuthHeader>
+        {signOutButton('secondary')}
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-[calc(100vh-140px)] flex items-center justify-center p-4 sm:p-6 lg:p-8 relative">
-      <motion.div
-        initial={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.98 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.45, ease: easeOut }}
-        className="max-w-xl w-full bg-theme-bg-secondary rounded-2xl sm:rounded-3xl shadow-xl border border-theme-border p-8 sm:p-12 text-center relative z-10"
-      >
-        <motion.div
-          initial={{ opacity: 0, y: shouldReduceMotion ? 0 : 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.1, ease: easeOut }}
+    <div ref={screenRef}>
+      <Badge tone="signal" dot className="mb-4">
+        Pending verification
+      </Badge>
+      <AuthHeader title="Verify your email">
+        We sent a verification link to <Email value={user?.email} />. Open it to activate your
+        account.
+      </AuthHeader>
+
+      <div className="flex flex-col gap-3">
+        <Button
+          size="lg"
+          className="w-full"
+          icon={<RiMailSendLine size={18} />}
+          loading={resending}
+          disabled={resent}
+          onClick={handleResend}
         >
-          {/* Status Icon */}
-          <motion.div
-            initial={{ scale: shouldReduceMotion ? 1 : 0.8 }}
-            animate={{ scale: 1 }}
-            transition={{ type: 'spring', stiffness: 280, damping: 20 }}
-            className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center mx-auto mb-6 text-amber-500"
-          >
-            <RiMailSendLine size={32} />
-          </motion.div>
+          {resent ? 'Email sent' : 'Resend verification email'}
+        </Button>
+        {signOutButton('ghost')}
+      </div>
 
-          <h2 className="text-2xl sm:text-3xl font-display font-extrabold tracking-tight text-theme-text-primary mb-3">
-            Verify Your Email
-          </h2>
-
-          <p className="text-sm sm:text-base text-theme-text-secondary leading-relaxed mb-8 max-w-md mx-auto">
-            We've sent a verification link to{' '}
-            <strong className="text-theme-text-primary font-semibold">{user?.email}</strong>. Please
-            check your inbox and click the link to activate your account.
-          </p>
-
-          <div className="flex flex-col items-center gap-3 mb-8 max-w-xs mx-auto">
-            <motion.button
-              whileHover={shouldReduceMotion ? undefined : { scale: 1.01 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={handleResend}
-              disabled={resending || resent}
-              className="w-full py-3 px-5 bg-theme-primary-500 hover:bg-theme-primary-600 text-white rounded-xl font-bold text-sm transition-all shadow-sm hover:shadow-md hover:shadow-theme-primary-500/20 disabled:opacity-70 disabled:cursor-not-allowed flex justify-center items-center gap-2"
-            >
-              {resending ? (
-                <>
-                  <RiLoader4Line size={18} className="animate-spin" />
-                  <span>Resending Link...</span>
-                </>
-              ) : resent ? (
-                <>
-                  <RiCheckboxCircleFill size={18} className="text-white" />
-                  <span>Resent Successfully!</span>
-                </>
-              ) : (
-                <>
-                  <RiMailSendLine size={18} />
-                  <span>Resend Verification Email</span>
-                </>
-              )}
-            </motion.button>
-          </div>
-
-          <div className="pt-6 border-t border-theme-border">
-            <button
-              onClick={() => dispatch(logoutUser())}
-              className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-theme-text-muted hover:text-theme-text-primary transition-colors cursor-pointer"
-            >
-              <RiArrowLeftLine size={16} />
-              <span>Return to Login</span>
-            </button>
-          </div>
-        </motion.div>
-      </motion.div>
+      <p className="mt-8 text-sm text-ink-muted">
+        Already verified? Sign out, then sign in again to open your dashboard. No email? Check your
+        spam folder before resending.
+      </p>
     </div>
   );
 };
+
+const Email: React.FC<{ value?: string }> = ({ value }) =>
+  value ? (
+    <strong className="break-all font-semibold text-ink">{value}</strong>
+  ) : (
+    <>your email address</>
+  );

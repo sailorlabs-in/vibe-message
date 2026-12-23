@@ -198,4 +198,25 @@ describe('Auth APIs (E2E)', () => {
       .set('Authorization', `Bearer ${superAdminToken}`);
     expect([400, 403]).toContain(delSuper.status);
   });
+
+  it('POST /api/auth/verify-email - does not un-ban a BANNED user', async () => {
+    const email = `bannedverify_${Date.now()}@example.com`;
+    const signup = await request(t.server)
+      .post('/api/auth/signup')
+      .send({ name: 'Banned Verify', email, password: 'Password@123' });
+    const userId = signup.body.data.user.id;
+
+    await request(t.server)
+      .patch(`/api/admin/users/${userId}/status`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ status: 'BANNED' });
+
+    const redis = t.app.get(RedisService);
+    await redis.client.set('email_verify:banned-tok', String(userId), 'EX', 60);
+    const verifyRes = await request(t.server)
+      .post('/api/auth/verify-email')
+      .send({ token: 'banned-tok' });
+    expect([200, 201]).toContain(verifyRes.status);
+    expect(verifyRes.body.data.status).toBe('BANNED');
+  });
 });

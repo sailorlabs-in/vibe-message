@@ -42,7 +42,7 @@ async function verifyEnterpriseLicense(): Promise<void> {
     process.exit(1);
   }
 
-  const verifyUrl = process.env.VIBE_MAIN_SERVER_URL || 'http://localhost:3200/api';
+  const verifyUrl = process.env.VIBE_MAIN_SERVER_URL || 'http://localhost:3201/api';
   logger.log(`📡 Verifying license key with main server: ${verifyUrl}`);
   try {
     const response = await fetch(
@@ -122,7 +122,7 @@ async function bootstrap(): Promise<void> {
     serveFrontend(app);
   }
 
-  const port = process.env.GATEWAY_PORT ?? process.env.PORT ?? 3200;
+  const port = process.env.GATEWAY_PORT ?? process.env.PORT ?? 3201;
   await app.listen(port);
   logger.log(`🚀 Vibe Message Gateway running on: http://localhost:${port}/${prefix}`);
   logger.log(`📖 API docs: http://localhost:${port}${SWAGGER_PATH}`);

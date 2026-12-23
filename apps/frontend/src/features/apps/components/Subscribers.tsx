@@ -1,200 +1,373 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import ApiRequest from '@/utils/ApiRequest';
-import { TableSkeleton } from '@/components/common/SkeletonLoader';
-import { RiGroupLine, RiRefreshLine, RiAlertLine } from '@remixicon/react';
-import { useAppDispatch, useAppSelector } from '@/store/store';
-import { unregisterAllAppDevices } from '@/store/slices/appsSlice';
-import { ConfirmModal } from '@/components/common/ConfirmModal';
+import {
+  RiArrowLeftSLine,
+  RiArrowRightSLine,
+  RiDeviceLine,
+  RiRefreshLine,
+  RiSearchLine,
+} from '@remixicon/react';
+import {
+  getApiErrorMessage,
+  useGetAppQuery,
+  useGetAppSubscribersQuery,
+  useUnregisterAppDevicesMutation,
+  type Subscriber,
+} from '@/store/api';
+import {
+  Badge,
+  Button,
+  Callout,
+  ConfirmDialog,
+  EmptyState,
+  IconButton,
+  Input,
+  LoadingBlock,
+  Panel,
+  PanelBody,
+  PanelHeader,
+  StatusBadge,
+  Table,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '@/components/ui';
+import { gsap, useGSAP, DUR, motion } from '@/lib/gsap';
+import { formatDateTime, isAppAccessError } from './AppDetailsShared';
 
-interface Subscriber {
-  id: number;
-  external_user_id: string;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
-  platform?: string;
-}
+/** A subscriber row; `timezone` is shown when the API includes it. */
+type SubscriberRow = Subscriber & { timezone?: string | null };
 
 interface SubscribersProps {
   appId: string;
 }
 
+const PAGE_SIZE = 25;
+const EMPTY: SubscriberRow[] = [];
+
 export const Subscribers: React.FC<SubscribersProps> = ({ appId }) => {
-  const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
-  const [loading, setLoading] = useState(true);
-  const dispatch = useAppDispatch();
-  const { selectedApp } = useAppSelector((state) => state.apps);
-  const isViewer = selectedApp?.currentUserRole === 'viewer';
-  const [unregistering, setUnregistering] = useState(false);
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const { currentData: app, refetch: refetchApp } = useGetAppQuery(appId);
+  const isViewer = app?.currentUserRole === 'viewer';
+  const { currentData, error, isError, isFetching, refetch } = useGetAppSubscribersQuery(appId);
+  const [unregisterDevices, { isLoading: removing }] = useUnregisterAppDevicesMutation();
 
-  useEffect(() => {
-    fetchSubscribers();
-  }, [appId]);
+  const subscribers: SubscriberRow[] = currentData ?? EMPTY;
+  const loaded = currentData !== undefined;
 
-  const handleUnregisterAll = async () => {
-    setUnregistering(true);
-    try {
-      const resultAction = await dispatch(unregisterAllAppDevices(appId));
-      if (unregisterAllAppDevices.fulfilled.match(resultAction)) {
-        toast.success('Successfully unregistered all devices for this app.');
-        fetchSubscribers();
-      } else {
-        toast.error('Failed to unregister devices.');
-      }
-    } finally {
-      setUnregistering(false);
+  const root = useRef<HTMLDivElement>(null);
+  const results = useRef<HTMLDivElement>(null);
+  const lastView = useRef<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(0);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) {
+      return subscribers;
     }
-  };
-
-  const fetchSubscribers = async () => {
-    try {
-      setLoading(true);
-      const res = await ApiRequest(`/apps/${appId}/subscribers`, 'get');
-      setSubscribers(res.data || []);
-    } catch {
-      toast.error('Failed to load subscribers');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (loading) {
-    return <TableSkeleton rows={4} cols={4} />;
-  }
-
-  if ((subscribers?.length ?? 0) === 0) {
-    return (
-      <div className="card text-center py-10">
-        <div className="w-16 h-16 mx-auto mb-4 bg-theme-bg-muted rounded-full flex items-center justify-center text-theme-text-muted">
-          <RiGroupLine size={32} />
-        </div>
-        <h3 className="text-lg font-medium text-theme-text-primary">No subscribers yet</h3>
-        <p className="text-theme-text-secondary mt-1">
-          Users will appear here once they register their devices via the SDK.
-        </p>
-      </div>
+    return subscribers.filter(
+      (s) =>
+        s.external_user_id.toLowerCase().includes(q) ||
+        String(s.id) === q.replace(/^#/, '') ||
+        (s.platform ?? '').toLowerCase().includes(q)
     );
-  }
+  }, [subscribers, query]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const rows = filtered.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
+  const showTimezone = subscribers.some((s) => !!s.timezone);
+  const activeCount = subscribers.filter((s) => s.is_active).length;
+  const userCount = new Set(subscribers.map((s) => s.external_user_id)).size;
+  const view = `${query.trim().toLowerCase()}|${safePage}`;
+
+  // A new search or page crossfades the results instead of jumping.
+  useGSAP(
+    () => {
+      const prev = lastView.current;
+      lastView.current = view;
+      if (prev === null || prev === view || !results.current || motion.reduced()) {
+        return;
+      }
+      gsap.fromTo(
+        results.current,
+        { opacity: 0.25, y: 6 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: DUR.enter,
+          ease: 'power2.out',
+          overwrite: 'auto',
+          clearProps: 'transform,opacity',
+        }
+      );
+    },
+    { scope: root, dependencies: [view] }
+  );
+
+  const { contextSafe } = useGSAP({ scope: root });
+
+  /** Folds the visible rows away, bottom first; resolves when they are gone. */
+  const collapseRows = contextSafe((): Promise<void> => {
+    const trs = Array.from(
+      root.current?.querySelectorAll<HTMLTableRowElement>('tbody tr') ?? []
+    ).slice(0, 30);
+    if (!trs.length || motion.reduced()) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      gsap.to(trs, {
+        opacity: 0,
+        y: -8,
+        scaleY: 0.85,
+        transformOrigin: 'top center',
+        // Let the confirm dialog leave first so the fold is visible.
+        delay: DUR.exit,
+        duration: DUR.exit + 0.04,
+        ease: 'power2.in',
+        stagger: { each: Math.min(0.025, 0.4 / trs.length), from: 'end' },
+        onComplete: () => resolve(),
+      });
+    });
+  });
+
+  const restoreRows = contextSafe(() => {
+    const trs = root.current?.querySelectorAll('tbody tr');
+    if (trs?.length) {
+      gsap.to(trs, {
+        opacity: 1,
+        y: 0,
+        scaleY: 1,
+        duration: DUR.enter,
+        clearProps: 'transform,opacity',
+      });
+    }
+  });
+
+  const onRemoveAll = async () => {
+    setConfirmOpen(false);
+    try {
+      await collapseRows();
+      // Invalidates the subscribers and the app (device count); the list refetches empty.
+      await unregisterDevices(appId).unwrap();
+      toast.success('All devices removed');
+      setQuery('');
+      setPage(0);
+    } catch (err) {
+      restoreRows();
+      toast.error(getApiErrorMessage(err, 'Could not remove the devices. Try again.'));
+      if (isAppAccessError(err)) {
+        // The role changed (e.g. now a viewer): reload it so the button disappears.
+        void refetchApp();
+      }
+    }
+  };
+
+  const summary = !loaded
+    ? 'Loading devices'
+    : `${subscribers.length.toLocaleString()} ${subscribers.length === 1 ? 'device' : 'devices'} for ${userCount.toLocaleString()} ${userCount === 1 ? 'user' : 'users'}. Devices appear here after your site calls registerDevice.`;
 
   return (
-    <div className="card overflow-hidden">
-      <div className="flex justify-between items-center mb-6 px-2">
-        <h2 className="text-xl font-semibold text-theme-text-primary">
-          App Subscribers ({subscribers?.length ?? 0})
-        </h2>
-        <div className="flex items-center gap-3">
-          {!isViewer && (
-            <button
-              onClick={() => setShowConfirmModal(true)}
-              disabled={unregistering || (subscribers?.length ?? 0) === 0}
-              className="px-4 py-2 bg-red-100 dark:bg-red-900/20 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/40 rounded-lg font-medium text-sm transition-colors flex items-center gap-2 outline-none focus:ring-2 focus:ring-red-500/50 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <RiAlertLine size={16} />
-              {unregistering ? 'Unregistering...' : 'Unregister All'}
-            </button>
-          )}
-          <button
-            onClick={fetchSubscribers}
-            className="text-sm font-medium text-theme-primary-500 hover:text-theme-primary-600 focus:outline-none flex items-center gap-1"
-          >
-            <RiRefreshLine size={16} />
-            Refresh
-          </button>
-        </div>
-      </div>
-
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-theme-border text-sm text-theme-text-secondary">
-              <th className="p-4 font-medium">External User ID</th>
-              <th className="p-4 font-medium text-center">Device ID</th>
-              <th className="p-4 font-medium text-center">Platform</th>
-              <th className="p-4 font-medium text-center">Status</th>
-              <th className="p-4 font-medium">Subscribed At</th>
-              <th className="p-4 font-medium">Last Active</th>
-            </tr>
-          </thead>
-          <tbody>
-            {subscribers.map((sub) => (
-              <tr
-                key={sub.id}
-                className="border-b border-theme-border hover:bg-theme-bg-secondary/50 transition-colors"
+    <div ref={root} className="min-w-0">
+      <Panel>
+        <PanelHeader
+          title="Subscribers"
+          description={summary}
+          actions={
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<RiRefreshLine size={16} />}
+                onClick={() => void refetch()}
+                loading={isFetching && loaded}
+                disabled={isFetching}
               >
-                <td className="p-4 font-mono text-sm text-theme-text-primary">
-                  {sub.external_user_id}
-                </td>
-                <td className="p-4 text-center font-mono text-xs text-theme-text-secondary">
-                  Device #{sub.id}
-                </td>
-                <td className="p-4 text-center">
-                  {sub.platform === 'Chrome/Android' && (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-300">
-                      Chrome/Android
-                    </span>
-                  )}
-                  {sub.platform === 'Safari' && (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-indigo-100 dark:bg-indigo-900/30 text-indigo-800 dark:text-indigo-300">
-                      Safari
-                    </span>
-                  )}
-                  {sub.platform === 'Firefox' && (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-orange-100 dark:bg-orange-900/30 text-orange-800 dark:text-orange-300">
-                      Firefox
-                    </span>
-                  )}
-                  {sub.platform === 'Edge/Windows' && (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300">
-                      Edge/Windows
-                    </span>
-                  )}
-                  {!['Chrome/Android', 'Safari', 'Firefox', 'Edge/Windows'].includes(
-                    sub.platform || ''
-                  ) && (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200">
-                      {sub.platform || 'Web Push'}
-                    </span>
-                  )}
-                </td>
-                <td className="p-4 text-center">
-                  {sub.is_active ? (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300">
-                      Active
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300">
-                      Inactive
-                    </span>
-                  )}
-                </td>
-                <td className="p-4 text-sm text-theme-text-secondary">
-                  {new Date(sub.created_at).toLocaleDateString()}{' '}
-                  {new Date(sub.created_at).toLocaleTimeString()}
-                </td>
-                <td className="p-4 text-sm text-theme-text-secondary">
-                  {new Date(sub.updated_at).toLocaleDateString()}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                Refresh
+              </Button>
+              {!isViewer && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setConfirmOpen(true)}
+                  loading={removing}
+                  disabled={removing || activeCount === 0}
+                >
+                  Remove all devices
+                </Button>
+              )}
+            </>
+          }
+        />
 
-      <ConfirmModal
-        isOpen={showConfirmModal}
-        onClose={() => setShowConfirmModal(false)}
-        onConfirm={() => {
-          setShowConfirmModal(false);
-          handleUnregisterAll();
-        }}
-        loading={unregistering}
-        title="Unregister All Devices?"
-        description="Are you sure you want to unregister ALL devices for this app? They will immediately stop receiving push notifications until the users re-register."
-        confirmLabel="Yes, Unregister"
-        confirmingLabel="Unregistering..."
-        variant="danger"
+        {isError && !isFetching && loaded && (
+          <PanelBody className="border-b border-line">
+            <Callout tone="signal" title="Showing the last list that loaded">
+              {getApiErrorMessage(error, 'Could not refresh devices.')}
+            </Callout>
+          </PanelBody>
+        )}
+
+        {subscribers.length > 0 && (
+          <div className="border-b border-line px-5 py-3">
+            <label className="relative block max-w-sm">
+              <span className="sr-only">Search devices</span>
+              <RiSearchLine
+                size={16}
+                aria-hidden
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
+              />
+              <Input
+                type="search"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPage(0);
+                }}
+                placeholder="Search by user id, device or browser"
+                className="pl-9"
+              />
+            </label>
+          </div>
+        )}
+
+        <div ref={results}>
+          {!loaded ? (
+            isError && !isFetching ? (
+              <PanelBody>
+                <Callout
+                  tone="bad"
+                  title="Devices could not be loaded"
+                  action={
+                    <Button variant="secondary" size="sm" onClick={() => void refetch()}>
+                      Try again
+                    </Button>
+                  }
+                >
+                  {getApiErrorMessage(error, 'Could not load devices. Try again.')}
+                </Callout>
+              </PanelBody>
+            ) : (
+              <LoadingBlock size="sm" label="Loading devices" className="min-h-[16rem]" />
+            )
+          ) : subscribers.length === 0 ? (
+            <EmptyState
+              icon={<RiDeviceLine size={22} />}
+              title="No devices yet"
+              description="A device appears here once a browser on your site registers through the SDK. Copy the integration snippet from the overview to get started."
+              action={
+                <Link
+                  to="?tab=overview"
+                  className="text-sm font-semibold text-primary underline-offset-4 hover:underline"
+                >
+                  Open the integration snippet
+                </Link>
+              }
+            />
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              icon={<RiSearchLine size={22} />}
+              title="No devices match your search"
+              description="Check the user id, or clear the search to see every device."
+              action={
+                <Button variant="secondary" size="sm" onClick={() => setQuery('')}>
+                  Clear search
+                </Button>
+              }
+            />
+          ) : (
+            <>
+              <Table>
+                <THead>
+                  <TR>
+                    <TH>External user id</TH>
+                    <TH>Browser</TH>
+                    <TH>Status</TH>
+                    {showTimezone && <TH className="hidden lg:table-cell">Timezone</TH>}
+                    <TH className="hidden sm:table-cell">Registered</TH>
+                    <TH className="hidden md:table-cell">Last updated</TH>
+                  </TR>
+                </THead>
+                <TBody>
+                  {rows.map((s) => (
+                    <TR key={s.id}>
+                      <TD className="max-w-[18rem]">
+                        <p
+                          className="truncate font-mono text-xs text-ink"
+                          title={s.external_user_id}
+                        >
+                          {s.external_user_id}
+                        </p>
+                        <p className="tabular mt-0.5 text-2xs text-ink-muted">Device {s.id}</p>
+                      </TD>
+                      <TD>
+                        <Badge>{s.platform || 'Web Push'}</Badge>
+                      </TD>
+                      <TD>
+                        <StatusBadge status={s.is_active ? 'ACTIVE' : 'INACTIVE'} />
+                      </TD>
+                      {showTimezone && (
+                        <TD className="hidden whitespace-nowrap text-ink-soft lg:table-cell">
+                          {s.timezone || 'Unknown'}
+                        </TD>
+                      )}
+                      <TD className="tabular hidden whitespace-nowrap text-ink-soft sm:table-cell">
+                        {formatDateTime(s.created_at)}
+                      </TD>
+                      <TD className="tabular hidden whitespace-nowrap text-ink-soft md:table-cell">
+                        {formatDateTime(s.updated_at)}
+                      </TD>
+                    </TR>
+                  ))}
+                </TBody>
+              </Table>
+
+              {pageCount > 1 && (
+                <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3 text-sm text-ink-muted">
+                  <span className="tabular">
+                    {safePage * PAGE_SIZE + 1}–
+                    {Math.min(filtered.length, (safePage + 1) * PAGE_SIZE)} of{' '}
+                    {filtered.length.toLocaleString()}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <IconButton
+                      label="Previous page"
+                      size="sm"
+                      disabled={safePage === 0}
+                      onClick={() => setPage(safePage - 1)}
+                    >
+                      <RiArrowLeftSLine size={18} />
+                    </IconButton>
+                    <span className="tabular px-1">
+                      Page {safePage + 1} of {pageCount}
+                    </span>
+                    <IconButton
+                      label="Next page"
+                      size="sm"
+                      disabled={safePage >= pageCount - 1}
+                      onClick={() => setPage(safePage + 1)}
+                    >
+                      <RiArrowRightSLine size={18} />
+                    </IconButton>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </Panel>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={onRemoveAll}
+        title="Remove all devices?"
+        description={`All ${activeCount.toLocaleString()} devices stop receiving notifications until your site registers them again. Your users have to visit the site again for that to happen.`}
+        confirmLabel="Remove all devices"
       />
     </div>
   );

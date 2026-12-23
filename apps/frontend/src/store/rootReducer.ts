@@ -1,14 +1,12 @@
 import { combineReducers } from '@reduxjs/toolkit';
 import authReducer from '@/store/slices/authSlice';
-import appsReducer from '@/store/slices/appsSlice';
-import adminReducer from '@/store/slices/adminSlice';
-import dripReducer from '@/store/slices/dripSlice';
+import { baseApi } from '@/store/api/baseApi';
 
 const rootReducer = combineReducers({
+  /** Session: signed-in user and token. */
   auth: authReducer,
-  apps: appsReducer,
-  admin: adminReducer,
-  drip: dripReducer,
+  /** RTK Query cache (`state.api`) for every other server call. */
+  [baseApi.reducerPath]: baseApi.reducer,
 });
 
 export type RootState = ReturnType<typeof rootReducer>;

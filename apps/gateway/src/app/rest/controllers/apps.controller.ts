@@ -13,12 +13,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ErrorCodes, type JwtPayload } from '@vibe-message/shared-constants';
 import { WebPushService } from '@vibe-message/web-push';
 
-import type {
-  AppWithStats,
-  CreateAppRequest,
-  ShareRole,
-  UpdateAppRequest,
-} from '../../apps/types/app.types';
+import type { AppWithStats, CreateAppRequest, UpdateAppRequest } from '../../apps/types/app.types';
 import { AppsService } from '../../apps/services/apps.service';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { ApprovedGuard } from '../../auth/guards/approved.guard';
@@ -29,6 +24,11 @@ import { DripService } from '../../drip/services/drip.service';
 import { PushService } from '../../push/services/push.service';
 import { InternalNotificationService } from '../../system/services/internal-notification.service';
 import { UsersService } from '../../users/services/users.service';
+import {
+  SendDirectPushDto,
+  ShareAppMemberDto,
+  UpdateAppMemberRoleDto,
+} from '../dtos/request/apps.dto';
 
 /** Throws when the caller only has viewer access to the app. */
 function assertNotViewer(app: AppWithStats, message: string): void {
@@ -167,8 +167,8 @@ export class AppsController {
     @Param('id') id: string,
     @Param('notificationId') notificationId: string
   ) {
-    await this.appsService.getAppById(id, user.userId, user.role);
-    const logs = await this.pushService.getNotificationLogs(parseInt(notificationId, 10));
+    const app = await this.appsService.getAppById(id, user.userId, user.role);
+    const logs = await this.pushService.getNotificationLogs(app.id, parseInt(notificationId, 10));
     const mappedLogs = logs.map((log) => ({
       id: log.id,
       notification_id: log.notification_id,
@@ -217,18 +217,17 @@ export class AppsController {
   async sendPushNotificationDirectly(
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
-
-    @Body() body: any
+    @Body() body: SendDirectPushDto
   ) {
     const app = await this.appsService.getAppById(id, user.userId, user.role);
     assertNotViewer(app, 'Viewers cannot send push notifications');
     let targetUserIds: string[] | undefined;
-    if (body.targets?.externalUserIds?.length > 0) {
+    if (body.targets?.externalUserIds && body.targets.externalUserIds.length > 0) {
       targetUserIds = body.targets.externalUserIds;
     }
     const result = await this.pushService.sendPushNotification(
       app.id,
-      body.notification,
+      body.notification as any,
       targetUserIds,
       body.scheduledAt
     );
@@ -277,6 +276,15 @@ export class AppsController {
   }
 
   @UseGuards(ApprovedGuard)
+  @Delete(':id/drip-campaign')
+  async deactivateDripCampaign(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    const app = await this.appsService.getAppById(id, user.userId, user.role);
+    assertNotViewer(app, 'Viewers cannot deactivate drip campaigns');
+    await this.dripService.deactivateDripCampaign(app.id);
+    return { success: true, message: 'Drip campaign deactivated successfully' };
+  }
+
+  @UseGuards(ApprovedGuard)
   @Get(':id/members')
   async getMembers(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     const members = await this.appsService.getAppMembers(id, user.userId, user.role);
@@ -288,7 +296,7 @@ export class AppsController {
   async shareApp(
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
-    @Body() body: { email: string; role: ShareRole }
+    @Body() body: ShareAppMemberDto
   ) {
     const result = await this.appsService.shareApp(
       id,
@@ -306,7 +314,7 @@ export class AppsController {
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
     @Param('userId') memberUserId: string,
-    @Body() body: { role: ShareRole }
+    @Body() body: UpdateAppMemberRoleDto
   ) {
     const result = await this.appsService.updateAppMemberRole(
       id,

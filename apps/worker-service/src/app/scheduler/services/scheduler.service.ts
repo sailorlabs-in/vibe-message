@@ -65,6 +65,8 @@ export class SchedulerService {
           .andWhere(`created_at < NOW() - INTERVAL '1 day' * :days`, {
             days: retentionDays,
           })
+          // Never delete unsent future scheduled notifications.
+          .andWhere('(scheduled_at IS NULL OR scheduled_at <= NOW())')
           .execute();
         deletedCount += deleteResult.affected || 0;
       }
@@ -113,8 +115,16 @@ export class SchedulerService {
     for (const notification of notifications) {
       const { id, app_id, target_user_ids } = notification;
 
-      // Mark as dispatched immediately to prevent re-enqueue on next cron tick
-      await this.notificationRepo.update(id, { dispatched_at: now });
+      // Atomically claim the row so concurrent workers never enqueue twice.
+      const claim = await this.notificationRepo
+        .createQueryBuilder()
+        .update(Notification)
+        .set({ dispatched_at: now })
+        .where('id = :id AND dispatched_at IS NULL', { id })
+        .execute();
+      if (!claim.affected) {
+        continue;
+      }
 
       const targetUserIds = parseTargetUserIds(target_user_ids);
 
@@ -128,6 +138,7 @@ export class SchedulerService {
           notificationId: id,
           appId: app_id,
           targetUserIds,
+          fromScheduler: true,
         },
         {
           jobId: `scheduled-push-${id}`,
@@ -227,7 +238,14 @@ export class SchedulerService {
       );
 
       try {
-        await this.pushDispatchService.sendPushNotification(app_id, payload, targetUserIds);
+        // Target the due devices only: another device of the same user may not be due yet.
+        await this.pushDispatchService.sendPushNotification(
+          app_id,
+          payload,
+          targetUserIds,
+          undefined,
+          deviceIds
+        );
 
         if (deviceIds.length > 0) {
           await this.dripSentLogRepo

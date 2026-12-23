@@ -29,7 +29,7 @@ export class HttpCronSchedulerService {
     try {
       await this.httpCronQueue.upsertJobScheduler(
         schedulerId,
-        { pattern: cronJob.schedule },
+        { pattern: cronJob.schedule, tz: cronJob.timezone || 'UTC' },
         {
           name: HttpCronJobs.EXECUTE,
           data: { cronJobId: cronJob.id, isManual: false },

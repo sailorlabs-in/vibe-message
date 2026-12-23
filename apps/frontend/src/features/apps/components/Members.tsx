@@ -1,263 +1,497 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { useAppDispatch, useAppSelector } from '@/store/store';
+import { RiDeleteBinLine, RiRefreshLine, RiTeamLine, RiUserAddLine } from '@remixicon/react';
+import { useAppSelector } from '@/store/store';
 import {
-  fetchAppMembers,
-  shareApp,
-  updateAppMember,
-  removeAppMember,
-} from '@/store/slices/appsSlice';
-import { TableSkeleton } from '@/components/common/SkeletonLoader';
-import { RiUserSharedLine, RiDeleteBinLine, RiUserAddLine, RiRefreshLine } from '@remixicon/react';
-import { ConfirmModal } from '@/components/common/ConfirmModal';
+  getApiErrorCode,
+  getApiErrorMessage,
+  useGetAppMembersQuery,
+  useGetAppQuery,
+  useRemoveMemberMutation,
+  useShareAppMutation,
+  useUpdateMemberRoleMutation,
+  type ShareRole,
+} from '@/store/api';
+import type { AppMember } from '@/types';
+import {
+  Avatar,
+  Badge,
+  Button,
+  Callout,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  IconButton,
+  Input,
+  LoadingBlock,
+  Panel,
+  PanelBody,
+  PanelHeader,
+  Select,
+  Table,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '@/components/ui';
+import { gsap, useGSAP, DUR, motion } from '@/lib/gsap';
+import { formatDate, getAppPermissions, isAppAccessError } from './AppDetailsShared';
 
 interface MembersProps {
   appId: string;
 }
 
+const ROLE_HELP: Record<ShareRole, string> = {
+  moderator: 'Can edit the app and send notifications.',
+  viewer: 'Can read keys, devices and history. Cannot change anything.',
+};
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Owner first, then everyone else by name. */
+function sortMembers(members: AppMember[]): AppMember[] {
+  return [...members].sort((a, b) => {
+    if (a.role === 'owner') {
+      return -1;
+    }
+    if (b.role === 'owner') {
+      return 1;
+    }
+    return a.name.localeCompare(b.name);
+  });
+}
+
 export const Members: React.FC<MembersProps> = ({ appId }) => {
-  const dispatch = useAppDispatch();
-  const { members, loading, selectedApp: app } = useAppSelector((state) => state.apps);
+  const user = useAppSelector((s) => s.auth.user);
+  const { currentData: app, refetch: refetchApp } = useGetAppQuery(appId);
+  const {
+    currentData: members,
+    error,
+    isError,
+    isFetching,
+    refetch,
+  } = useGetAppMembersQuery(appId);
+  const [shareApp] = useShareAppMutation();
+  const [updateMemberRole] = useUpdateMemberRoleMutation();
+  const [removeMember] = useRemoveMemberMutation();
+
+  const root = useRef<HTMLDivElement>(null);
+  /** Member roles from the previous render, to spot invites and role changes. */
+  const seen = useRef<Map<number, AppMember['role']> | null>(null);
+  /** Set while a removed row collapses: the rows below it close the gap from this offset. */
+  const collapse = useRef<{ below: number[]; height: number } | null>(null);
+
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<'moderator' | 'viewer'>('viewer');
-  const [inviteLoading, setInviteLoading] = useState(false);
-  const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [role, setRole] = useState<ShareRole>('viewer');
+  const [sharing, setSharing] = useState(false);
+  const [rowBusy, setRowBusy] = useState<number | null>(null);
+  const [toRemove, setToRemove] = useState<AppMember | null>(null);
+  const [removeOpen, setRemoveOpen] = useState(false);
 
-  // Custom Modal States
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
-  const [memberToRemove, setMemberToRemove] = useState<{ id: number; name: string } | null>(null);
+  const canManage = app ? getAppPermissions(app, user).canManageMembers : false;
+  const sorted = useMemo(() => (members ? sortMembers(members) : []), [members]);
+  const count = members?.length ?? 0;
 
-  useEffect(() => {
-    dispatch(fetchAppMembers(appId));
-  }, [appId, dispatch]);
+  // Answer every change to the list: an invited member slides in, a changed role pops,
+  // and after a removal the rows below close the gap.
+  useGSAP(
+    () => {
+      if (!members) {
+        return;
+      }
+      const prev = seen.current;
+      seen.current = new Map(members.map((m) => [m.id, m.role]));
+      const gap = collapse.current;
+      collapse.current = null;
+      if (!prev || motion.reduced() || !root.current) {
+        return;
+      }
+      const q = (sel: string) => root.current?.querySelector<HTMLElement>(sel) ?? null;
 
-  const handleShare = async (e: React.FormEvent) => {
+      for (const m of members) {
+        const before = prev.get(m.id);
+        if (before === undefined) {
+          const row = q(`[data-member="${m.id}"]`);
+          if (row) {
+            gsap
+              .timeline()
+              .fromTo(
+                row,
+                { opacity: 0, y: -10 },
+                { opacity: 1, y: 0, duration: DUR.enter + 0.1, clearProps: 'transform,opacity' }
+              )
+              .fromTo(
+                row.querySelector('[data-avatar]'),
+                { scale: 0.5 },
+                { scale: 1, duration: DUR.story, ease: 'back.out(2.4)', clearProps: 'transform' },
+                '<0.05'
+              );
+          }
+        } else if (before !== m.role) {
+          const badge = q(`[data-role="${m.id}"]`);
+          if (badge) {
+            gsap.fromTo(
+              badge,
+              { scale: 0.86 },
+              { scale: 1, duration: DUR.story, ease: 'back.out(3)', clearProps: 'transform' }
+            );
+          }
+        }
+      }
+
+      if (gap) {
+        const rows = gap.below
+          .map((id) => q(`[data-member="${id}"]`))
+          .filter((r): r is HTMLElement => r !== null);
+        if (rows.length) {
+          gsap.fromTo(
+            rows,
+            { y: gap.height },
+            { y: 0, duration: DUR.enter + 0.08, ease: 'power3.out', clearProps: 'transform' }
+          );
+        }
+      }
+    },
+    { scope: root, dependencies: [members] }
+  );
+
+  const { contextSafe } = useGSAP({ scope: root });
+
+  /** Fades the row out; resolves when it is gone (at once with reduced motion). */
+  const exitRow = contextSafe((member: AppMember): Promise<void> => {
+    const row = root.current?.querySelector<HTMLElement>(`[data-member="${member.id}"]`);
+    if (!row) {
+      return Promise.resolve();
+    }
+    const index = sorted.findIndex((m) => m.id === member.id);
+    collapse.current = {
+      below: sorted.slice(index + 1).map((m) => m.id),
+      height: row.getBoundingClientRect().height,
+    };
+    if (motion.reduced()) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      gsap.to(row, {
+        opacity: 0,
+        scale: 0.97,
+        // Let the confirm dialog leave first so the collapse is visible.
+        delay: DUR.exit,
+        duration: DUR.exit + 0.06,
+        ease: 'power2.in',
+        onComplete: () => resolve(),
+      });
+    });
+  });
+
+  /** Puts a row back if a removal fails before the cache rolls back. */
+  const restoreRow = contextSafe((member: AppMember) => {
+    collapse.current = null;
+    const row = root.current?.querySelector<HTMLElement>(`[data-member="${member.id}"]`);
+    if (row) {
+      gsap.to(row, { opacity: 1, scale: 1, duration: DUR.enter, clearProps: 'transform,opacity' });
+    }
+  });
+
+  const onAccessLost = (err: unknown) => {
+    if (isAppAccessError(err)) {
+      // Only the owner manages members: reload the role so the controls disappear.
+      void refetchApp();
+    }
+  };
+
+  const onShare = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) {
+    const value = email.trim();
+    if (!EMAIL_RE.test(value)) {
+      setEmailError('Enter the email address of a registered user.');
       return;
     }
-
-    setInviteLoading(true);
+    setEmailError(null);
+    setSharing(true);
     try {
-      const result = await dispatch(shareApp({ appId, email: email.trim(), role }));
-      if (shareApp.fulfilled.match(result)) {
-        toast.success(`App shared successfully with ${email}`);
-        setEmail('');
-        setRole('viewer');
+      // Invalidates the member list; the refetched row slides in.
+      await shareApp({ appId, email: value, role }).unwrap();
+      toast.success(`Access shared with ${value}`);
+      setEmail('');
+      setRole('viewer');
+    } catch (err) {
+      const code = getApiErrorCode(err);
+      if (
+        code === 'user.not-found' ||
+        code === 'app.member-already-exists' ||
+        code === 'app.member-already-owner'
+      ) {
+        // Problems with the address itself belong next to the field.
+        setEmailError(getApiErrorMessage(err, 'Could not share the app with this address.'));
       } else {
-        toast.error(result.payload || 'Failed to share app');
+        toast.error(getApiErrorMessage(err, 'Could not share the app. Try again.'));
+        onAccessLost(err);
       }
     } finally {
-      setInviteLoading(false);
+      setSharing(false);
     }
   };
 
-  const handleRoleChange = async (userId: number, newRole: 'moderator' | 'viewer') => {
-    setActionLoadingId(userId);
-    try {
-      const result = await dispatch(updateAppMember({ appId, userId, role: newRole }));
-      if (updateAppMember.fulfilled.match(result)) {
-        toast.success('Member role updated successfully');
-      } else {
-        toast.error(result.payload || 'Failed to update role');
-      }
-    } finally {
-      setActionLoadingId(null);
-    }
-  };
-
-  const handleRemoveClick = (userId: number, memberName: string) => {
-    setMemberToRemove({ id: userId, name: memberName });
-    setShowConfirmModal(true);
-  };
-
-  const handleRemoveConfirm = async () => {
-    if (!memberToRemove) {
+  const onRoleChange = async (member: AppMember, next: ShareRole) => {
+    if (next === member.role) {
       return;
     }
-
-    const { id: userId, name: memberName } = memberToRemove;
-    setActionLoadingId(userId);
+    setRowBusy(member.id);
     try {
-      const result = await dispatch(removeAppMember({ appId, userId }));
-      if (removeAppMember.fulfilled.match(result)) {
-        toast.success(`${memberName} removed successfully`);
-      } else {
-        toast.error(result.payload || 'Failed to remove member');
-      }
+      // Optimistic: the role changes in the cache at once and rolls back on error.
+      await updateMemberRole({ appId, userId: member.id, role: next }).unwrap();
+      toast.success(`${member.name} is now a ${next}`);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Could not change the role. Try again.'));
+      onAccessLost(err);
     } finally {
-      setActionLoadingId(null);
-      setShowConfirmModal(false);
-      setMemberToRemove(null);
+      setRowBusy(null);
     }
   };
 
-  // Determine permissions
-  const isOwnerOrSuper = app?.currentUserRole === 'owner' || app?.currentUserRole === 'superadmin';
+  const onRemove = async () => {
+    if (!toRemove) {
+      return;
+    }
+    const member = toRemove;
+    setRowBusy(member.id);
+    setRemoveOpen(false);
+    try {
+      await exitRow(member);
+      // Optimistic: the row leaves the cache at once and comes back on error.
+      await removeMember({ appId, userId: member.id }).unwrap();
+      toast.success(`${member.name} removed`);
+    } catch (err) {
+      restoreRow(member);
+      if (getApiErrorCode(err) === 'app.member-not-found') {
+        // Already gone (removed elsewhere): just resync the list.
+        void refetch();
+        return;
+      }
+      toast.error(getApiErrorMessage(err, 'Could not remove the member. Try again.'));
+      onAccessLost(err);
+    } finally {
+      setRowBusy(null);
+    }
+  };
 
   return (
-    <div className="space-y-6">
-      {/* Invite Member Section (Only visible to Owners or Super Admins) */}
-      {isOwnerOrSuper && (
-        <div className="card">
-          <h2 className="text-xl font-semibold mb-4 text-theme-text-primary flex items-center gap-2">
-            <RiUserAddLine className="text-theme-primary-500" />
-            Share App Access
-          </h2>
-          <p className="text-sm text-theme-text-secondary mb-6">
-            Grant other registered users access to this application. Choose their role carefully to
-            restrict permissions.
-          </p>
-          <form onSubmit={handleShare} className="grid md:grid-cols-4 gap-4 items-end">
-            <div className="md:col-span-2">
-              <label className="block text-sm font-medium mb-2 text-theme-text-primary">
-                User Email Address
-              </label>
-              <input
-                type="email"
-                placeholder="collaborator@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="input w-full"
-                required
-                disabled={inviteLoading}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-2 text-theme-text-primary">
-                Role / Access Level
-              </label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as any)}
-                className="w-full p-2 border border-theme-border rounded-lg bg-theme-bg-secondary text-theme-text-primary focus:ring-2 focus:ring-theme-primary-500 focus:border-transparent outline-none h-11"
-                disabled={inviteLoading}
-              >
-                <option value="viewer">Viewer (Read-only)</option>
-                <option value="moderator">Moderator (Write & Push)</option>
-              </select>
-            </div>
-            <div>
-              <button
+    <div ref={root} className="space-y-6">
+      {canManage ? (
+        <Panel>
+          <PanelHeader
+            title="Share access"
+            description="Invite someone who already has a Vibe Message account. They get an email."
+          />
+          <PanelBody>
+            <form
+              onSubmit={onShare}
+              noValidate
+              className="grid gap-4 md:grid-cols-[minmax(0,1fr)_14rem_auto] md:items-start"
+            >
+              <Field label="Email" error={emailError}>
+                {(p) => (
+                  <Input
+                    {...p}
+                    type="email"
+                    autoComplete="off"
+                    placeholder="teammate@example.com"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (emailError) {
+                        setEmailError(null);
+                      }
+                    }}
+                    disabled={sharing}
+                  />
+                )}
+              </Field>
+              <Field label="Role" hint={ROLE_HELP[role]}>
+                {(p) => (
+                  <Select
+                    {...p}
+                    value={role}
+                    onChange={(e) => setRole(e.target.value as ShareRole)}
+                    disabled={sharing}
+                  >
+                    <option value="viewer">Viewer</option>
+                    <option value="moderator">Moderator</option>
+                  </Select>
+                )}
+              </Field>
+              <Button
                 type="submit"
-                disabled={inviteLoading}
-                className="btn-primary w-full h-11 flex items-center justify-center gap-2 font-medium"
+                icon={<RiUserAddLine size={16} />}
+                loading={sharing}
+                className="md:mt-[1.625rem]"
               >
-                <RiUserSharedLine size={18} />
-                {inviteLoading ? 'Sharing...' : 'Share Access'}
-              </button>
-            </div>
-          </form>
-        </div>
+                Share access
+              </Button>
+            </form>
+          </PanelBody>
+        </Panel>
+      ) : (
+        <Callout>Only the owner can invite members, change roles or remove access.</Callout>
       )}
 
-      {/* Members List Table */}
-      <div className="card">
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="text-xl font-semibold text-theme-text-primary flex items-center gap-2">
-            <RiUserSharedLine className="text-theme-primary-500" />
-            Authorized Collaborators ({members?.length ?? 0})
-          </h2>
-          <button
-            onClick={() => dispatch(fetchAppMembers(appId))}
-            className="text-sm font-medium text-theme-primary-500 hover:text-theme-primary-600 focus:outline-none flex items-center gap-1"
-          >
-            <RiRefreshLine size={16} />
-            Refresh
-          </button>
-        </div>
+      <Panel>
+        <PanelHeader
+          title="Members"
+          description={
+            !members
+              ? 'Loading members'
+              : `${count} ${count === 1 ? 'person has' : 'people have'} access to this app.`
+          }
+          actions={
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={<RiRefreshLine size={16} />}
+              onClick={() => void refetch()}
+              loading={isFetching && !!members}
+              disabled={isFetching}
+            >
+              Refresh
+            </Button>
+          }
+        />
 
-        {loading && (members?.length ?? 0) === 0 ? (
-          <TableSkeleton rows={3} cols={4} />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-theme-border text-sm text-theme-text-secondary">
-                  <th className="p-4 font-medium">Collaborator</th>
-                  <th className="p-4 font-medium">Email</th>
-                  <th className="p-4 font-medium">Role</th>
-                  {isOwnerOrSuper && <th className="p-4 font-medium text-right">Actions</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {members.map((member) => {
-                  const isMemberOwner = member.role === 'owner';
-                  return (
-                    <tr
-                      key={member.id}
-                      className="border-b border-theme-border hover:bg-theme-bg-secondary/50 transition-colors"
-                    >
-                      <td className="p-4 font-semibold text-theme-text-primary text-sm">
-                        {member.name}
-                      </td>
-                      <td className="p-4 font-mono text-sm text-theme-text-secondary">
-                        {member.email}
-                      </td>
-                      <td className="p-4">
-                        {isMemberOwner ? (
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-400 border border-blue-200 dark:border-blue-800/50">
-                            Creator & Owner
-                          </span>
-                        ) : isOwnerOrSuper ? (
-                          <select
-                            value={member.role}
-                            onChange={(e) => handleRoleChange(member.id, e.target.value as any)}
-                            disabled={actionLoadingId === member.id}
-                            className="p-1 px-2 border border-theme-border rounded bg-theme-bg-secondary text-theme-text-primary text-xs font-medium focus:ring-1 focus:ring-theme-primary-500 outline-none"
-                          >
-                            <option value="viewer">Viewer (Read-only)</option>
-                            <option value="moderator">Moderator</option>
-                          </select>
-                        ) : (
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${
-                              member.role === 'moderator'
-                                ? 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400 border-green-200 dark:border-green-800/50'
-                                : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-400 border-gray-200 dark:border-gray-700'
-                            }`}
-                          >
-                            {member.role.charAt(0).toUpperCase() + member.role.slice(1)}
-                          </span>
-                        )}
-                      </td>
-                      {isOwnerOrSuper && (
-                        <td className="p-4 text-right">
-                          {!isMemberOwner && (
-                            <button
-                              onClick={() => handleRemoveClick(member.id, member.name)}
-                              disabled={actionLoadingId === member.id}
-                              className="text-red-500 hover:text-red-700 dark:hover:text-red-400 p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors disabled:opacity-50"
-                              title="Revoke Access"
-                            >
-                              <RiDeleteBinLine size={16} />
-                            </button>
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+        {isError && !isFetching && members && (
+          <PanelBody className="border-b border-line">
+            <Callout tone="signal" title="Showing the last list that loaded">
+              {getApiErrorMessage(error, 'Could not refresh members.')}
+            </Callout>
+          </PanelBody>
         )}
-      </div>
 
-      {/* Confirm Remove Collaborator Modal */}
-      <ConfirmModal
-        isOpen={showConfirmModal}
-        onClose={() => {
-          setShowConfirmModal(false);
-          setMemberToRemove(null);
-        }}
-        onConfirm={handleRemoveConfirm}
-        loading={actionLoadingId !== null}
-        title="Remove Collaborator?"
-        description={`Are you sure you want to remove ${memberToRemove?.name || 'this collaborator'} from this app? They will lose all access immediately.`}
-        confirmLabel="Yes, Remove"
-        confirmingLabel="Removing..."
-        variant="danger"
+        {!members ? (
+          isError && !isFetching ? (
+            <PanelBody>
+              <Callout
+                tone="bad"
+                title="Members could not be loaded"
+                action={
+                  <Button variant="secondary" size="sm" onClick={() => void refetch()}>
+                    Try again
+                  </Button>
+                }
+              >
+                {getApiErrorMessage(error, 'Could not load members. Try again.')}
+              </Callout>
+            </PanelBody>
+          ) : (
+            <LoadingBlock size="sm" label="Loading members" className="min-h-[16rem]" />
+          )
+        ) : sorted.length === 0 ? (
+          <EmptyState
+            icon={<RiTeamLine size={22} />}
+            title="No members yet"
+            description={
+              canManage
+                ? 'Share access above to let a teammate work on this app.'
+                : 'Only the owner can add members.'
+            }
+          />
+        ) : (
+          <Table>
+            <THead>
+              <TR>
+                <TH>Member</TH>
+                <TH>Role</TH>
+                <TH className="hidden md:table-cell">Added</TH>
+                {canManage && (
+                  <TH className="text-right">
+                    <span className="sr-only">Actions</span>
+                  </TH>
+                )}
+              </TR>
+            </THead>
+            <TBody>
+              {sorted.map((m) => {
+                const isOwner = m.role === 'owner';
+                const isMe = !!user && user.email === m.email;
+                return (
+                  <TR key={m.id} data-member={m.id}>
+                    <TD>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span data-avatar className="inline-flex shrink-0">
+                          <Avatar name={m.name} email={m.email} size={32} />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="flex items-center gap-2 truncate font-semibold text-ink">
+                            <span className="truncate">{m.name}</span>
+                            {isMe && <Badge>You</Badge>}
+                          </p>
+                          <p className="truncate text-xs text-ink-muted">{m.email}</p>
+                        </div>
+                      </div>
+                    </TD>
+                    <TD>
+                      <span data-role={m.id} className="inline-flex origin-left">
+                        {isOwner ? (
+                          <Badge tone="primary">Owner</Badge>
+                        ) : canManage ? (
+                          <Select
+                            aria-label={`Role for ${m.name}`}
+                            value={m.role}
+                            onChange={(e) => void onRoleChange(m, e.target.value as ShareRole)}
+                            disabled={rowBusy === m.id}
+                            className="h-8 w-36 text-xs"
+                          >
+                            <option value="viewer">Viewer</option>
+                            <option value="moderator">Moderator</option>
+                          </Select>
+                        ) : (
+                          <Badge>{m.role === 'moderator' ? 'Moderator' : 'Viewer'}</Badge>
+                        )}
+                      </span>
+                    </TD>
+                    <TD className="hidden whitespace-nowrap text-ink-soft md:table-cell">
+                      <span className="tabular">{formatDate(m.joined_at)}</span>
+                    </TD>
+                    {canManage && (
+                      <TD className="text-right">
+                        {!isOwner && (
+                          <IconButton
+                            label={`Remove ${m.name}`}
+                            size="sm"
+                            tone="danger"
+                            disabled={rowBusy === m.id}
+                            onClick={() => {
+                              setToRemove(m);
+                              setRemoveOpen(true);
+                            }}
+                          >
+                            <RiDeleteBinLine size={16} />
+                          </IconButton>
+                        )}
+                      </TD>
+                    )}
+                  </TR>
+                );
+              })}
+            </TBody>
+          </Table>
+        )}
+      </Panel>
+
+      <ConfirmDialog
+        open={removeOpen}
+        onClose={() => setRemoveOpen(false)}
+        onConfirm={onRemove}
+        title="Remove this member?"
+        description={
+          <>
+            <span className="font-semibold text-ink">{toRemove?.name ?? 'This member'}</span>
+            {toRemove?.email ? ` (${toRemove.email})` : ''} loses access to this app right away. You
+            can share it with them again later.
+          </>
+        }
+        confirmLabel="Remove access"
       />
     </div>
   );

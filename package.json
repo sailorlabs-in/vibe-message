@@ -35,6 +35,8 @@
     "test": "nx run-many -t test",
     "test:e2e": "node tools/e2e/run-e2e.js",
     "test:e2e:fast": "node tools/e2e/run-e2e.js --mode=fast",
+    "test:e2e:coverage": "node tools/e2e/run-e2e.js --mode=full",
+    "test:e2e:coverage:check": "node tools/e2e/check-coverage.js",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,mjs,json,css,md}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,mjs,json,css,md}\""
   },

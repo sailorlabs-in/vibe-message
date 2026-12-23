@@ -71,4 +71,41 @@ describe('Push processor (e2e)', () => {
       .find({ where: { notification_id: notification.id } });
     expect(logs.map((log) => log.status)).toEqual(['FAILED']);
   });
+
+  it('deactivates device on HTTP 404 and skips already-SENT devices on retry', async () => {
+    const owner = await createOwner(w.dataSource);
+    const app = await createApp(w.dataSource, owner);
+    const d404 = await createDevice(w.dataSource, app, 'user-404');
+    const notif = await createNotification(w.dataSource, app, { title: 'Test 404' });
+    webPushMock.respondWith = () => ({ statusCode: 404 });
+
+    await w.run(
+      QueueNames.PUSH,
+      PushJobs.DELIVER,
+      { notificationId: notif.id, appId: app.id },
+      { attempts: 1 }
+    );
+    const refreshed = await w.dataSource
+      .getRepository(d404.constructor as any)
+      .findOneByOrFail({ id: d404.id });
+    expect((refreshed as any).is_active).toBe(false);
+
+    // Retry idempotency: already-SENT log is skipped
+    const dOk = await createDevice(w.dataSource, app, 'user-ok');
+    const notif2 = await createNotification(w.dataSource, app, { title: 'Idempotent' });
+    webPushMock.reset();
+    await w.dataSource.getRepository(NotificationLog).save(
+      w.dataSource.getRepository(NotificationLog).create({
+        notification_id: notif2.id,
+        device_token_id: dOk.id,
+        status: 'SENT',
+      })
+    );
+    const retryOutcome = await w.run(QueueNames.PUSH, PushJobs.DELIVER, {
+      notificationId: notif2.id,
+      appId: app.id,
+    });
+    expect(retryOutcome.result).toMatchObject({ sent: 0, failed: 0 });
+    expect(webPushMock.sent).toHaveLength(0);
+  });
 });

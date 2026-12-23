@@ -56,4 +56,15 @@ describe('System APIs (E2E)', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.data.default_retention_days).toBe(30);
   });
+
+  it('GET /api/system/settings - rejects non-super-admin users with 403', async () => {
+    const email = `sysuser_${Date.now()}@example.com`;
+    const reg = await request(t.server)
+      .post('/api/auth/signup')
+      .send({ name: 'Regular User', email, password: 'Password@123' });
+    const res = await request(t.server)
+      .get('/api/system/settings')
+      .set('Authorization', `Bearer ${reg.body.data.token}`);
+    expect(res.status).toBe(403);
+  });
 });

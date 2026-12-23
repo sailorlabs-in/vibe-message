@@ -3,7 +3,7 @@
 The Vibe Message web app: the public landing and documentation pages, sign-up and login, the developer dashboard and the super-admin console. Architecture rules: [`AGENTS.md`](../../AGENTS.md).
 
 - **Stack**: Vite 5, React 18, TypeScript, Redux Toolkit, React Router 6, Tailwind CSS 3, Axios, react-hot-toast.
-- **Port**: 3001 in development.
+- **Port**: 3200 in development.
 - **Push**: uses the `vibe-message` workspace SDK (`libs/sdk`) to register the signed-in user's browser on the internal notifications app.
 
 ## Run
@@ -11,7 +11,7 @@ The Vibe Message web app: the public landing and documentation pages, sign-up an
 From the repo root:
 
 ```bash
-npx nx serve @vibe-message/frontend    # Vite dev server on http://localhost:3001
+npx nx serve @vibe-message/frontend    # Vite dev server on http://localhost:3200
 npx nx build @vibe-message/frontend    # production build into apps/frontend/dist
 ```
 
@@ -22,7 +22,7 @@ In development Vite proxies `/api` to the gateway, so run the gateway (and worke
 | Variable                                     | Purpose                                                                                                      |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `VITE_API_URL`                               | API base URL: an absolute URL, or `/api` (default) to use the same origin                                    |
-| `VITE_BACKEND_URL`                           | Dev proxy target for `/api` when `VITE_API_URL` is not absolute (default `http://localhost:3200`)            |
+| `VITE_BACKEND_URL`                           | Dev proxy target for `/api` when `VITE_API_URL` is not absolute (default `http://localhost:3201`)            |
 | `VITE_ADMIN_APP_ID`, `VITE_ADMIN_PUBLIC_KEY` | Fallback credentials of the internal notifications app (normally fetched from `GET /api/apps/system/public`) |
 
 In self-hosted mode the gateway serves `apps/frontend/dist` itself.

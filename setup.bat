@@ -20,7 +20,7 @@ echo ✓ .env found (shared by the gateway and the worker service)
 echo.
 echo [2/4] Creating frontend .env...
 if not exist "apps\frontend\.env" (
-    echo VITE_API_URL=http://localhost:3200/api> apps\frontend\.env
+    echo VITE_API_URL=http://localhost:3201/api> apps\frontend\.env
     echo ✓ apps\frontend\.env created
 ) else (
     echo ✓ apps\frontend\.env already exists
@@ -54,9 +54,9 @@ echo ================================
 echo.
 echo Next steps:
 echo Run all apps simultaneously: npm run serve-all
-echo   Gateway: http://localhost:3200/api  (Swagger: /docs)
-echo   Worker:  http://localhost:3201/health
-echo   Admin console: http://localhost:3001
+echo   Gateway: http://localhost:3201/api  (Swagger: /docs)
+echo   Worker:  http://localhost:3203/health
+echo   Admin console: http://localhost:3200
 echo.
 echo Super Admin Login: the SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD from .env
 echo.

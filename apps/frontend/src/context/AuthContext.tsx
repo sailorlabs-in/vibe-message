@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import React, { createContext, useContext, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo } from 'react';
 import type { User } from '@/types';
 import { useAppDispatch, useAppSelector } from '@/store/store';
 import { getCurrentUser, logoutUser } from '@/store/slices/authSlice';
@@ -24,20 +24,21 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   }, [dispatch, token, user]);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     dispatch(logoutUser());
     window.location.href = '/';
-  };
+  }, [dispatch]);
 
-  const refreshUser = async () => {
+  const refreshUser = useCallback(async () => {
     await dispatch(getCurrentUser());
-  };
+  }, [dispatch]);
 
-  return (
-    <AuthContext.Provider value={{ user, loading, logout, refreshUser }}>
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({ user, loading, logout, refreshUser }),
+    [user, loading, logout, refreshUser]
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = () => {

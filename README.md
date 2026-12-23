@@ -53,7 +53,7 @@ graph TD
 ### 1. `apps/gateway` (NestJS HTTP API)
 
 - **Stack**: NestJS 11, TypeORM, BullMQ (producer only), Swagger.
-- **Port**: `GATEWAY_PORT` (falls back to `PORT`, then 3200). Routes are under `/api` (except in cloud production, where the ingress strips it). Swagger at `/docs`.
+- **Port**: `GATEWAY_PORT` (falls back to `PORT`, then 3201). Routes are under `/api` (except in cloud production, where the ingress strips it). Swagger at `/docs`.
 - **Purpose**: dashboard API, SDK API, push intake. It stores rows and enqueues jobs; it never delivers pushes, sends mail or runs crons itself. In self-hosted mode it also serves the built frontend.
 - **Layout** (`src/app/`): each domain module only exposes services; every HTTP controller lives in `rest/`.
 
@@ -79,7 +79,7 @@ src/
 ### 2. `apps/worker-service` (NestJS background processor)
 
 - **Stack**: NestJS 11, BullMQ consumers, web-push, Nodemailer, EJS templates.
-- **Port**: `WORKER_PORT` (default 3201), `GET /health` only.
+- **Port**: `WORKER_PORT` (default 3203 in dev; containers set 3201), `GET /health` only.
 - **Layout** (`src/app/`), one feature module per queue:
   - `push/`: delivers web pushes to every targeted device and writes delivery logs.
   - `scheduler/`: nightly retention cleanup and the per-minute scheduler for scheduled pushes and drip campaigns.
@@ -89,7 +89,7 @@ src/
 
 ### 3. `apps/frontend` (React dashboard)
 
-- **Stack**: Vite 5, React 18, Redux Toolkit, React Router 6, Tailwind CSS 3, Axios. Port 3001.
+- **Stack**: Vite 5, React 18, Redux Toolkit, React Router 6, Tailwind CSS 3, Axios. Port 3200.
 - **Purpose**: landing page, developer docs, sign-up/login, the app dashboard and the super-admin console. Code is organised by feature in `src/features/<domain>/`.
 
 ### 4. `apps/notification-demo` (Next.js demo)

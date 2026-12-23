@@ -26,7 +26,11 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    // Only an expired or revoked session redirects. Calls sent without a token (login with a
+    // wrong password, sign-up, password reset) return 401s the screen must show itself.
+    const sentToken = Boolean(error.config?.headers?.Authorization);
+    const isSignIn = /\/auth\/(login|signup)$/.test(error.config?.url ?? '');
+    if (error.response?.status === 401 && sentToken && !isSignIn) {
       localStorage.removeItem('token');
       window.location.href = '/login';
     }
