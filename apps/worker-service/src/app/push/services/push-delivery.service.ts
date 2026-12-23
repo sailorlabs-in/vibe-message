@@ -18,6 +18,40 @@ export interface PushDeliveryResult {
   failed: number;
 }
 
+const subscriptionEndpoint = (device: DeviceToken): string | null => {
+  try {
+    return (JSON.parse(device.subscription_json) as PushSubscription).endpoint || null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Keeps one device per push subscription endpoint. One browser can hold several
+ * device rows (each account that signed in on it registers its own), and sending
+ * to every row would show the same notification once per row. The most recently
+ * registered row wins, so its log and receipt belong to the current user.
+ */
+export const onePerSubscription = (devices: DeviceToken[]): DeviceToken[] => {
+  const byEndpoint = new Map<string, DeviceToken>();
+  const unparsed: DeviceToken[] = [];
+  const newer = (a: DeviceToken, b: DeviceToken) =>
+    (a.updated_at?.getTime?.() ?? 0) - (b.updated_at?.getTime?.() ?? 0) || a.id - b.id;
+
+  for (const device of devices) {
+    const endpoint = subscriptionEndpoint(device);
+    if (!endpoint) {
+      unparsed.push(device);
+      continue;
+    }
+    const kept = byEndpoint.get(endpoint);
+    if (!kept || newer(device, kept) > 0) {
+      byEndpoint.set(endpoint, device);
+    }
+  }
+  return [...byEndpoint.values(), ...unparsed];
+};
+
 /**
  * Delivers one stored notification to every matching active device of an app,
  * writing a notification log per device immediately so early `/sdk/track`
@@ -98,7 +132,7 @@ export class PushDeliveryService {
       queryBuilder.andWhere('dt.id IN (:...targetDeviceIds)', { targetDeviceIds });
     }
 
-    const devices = await queryBuilder.getMany();
+    const devices = onePerSubscription(await queryBuilder.getMany());
     if (devices.length === 0) {
       return { sent: 0, failed: 0 };
     }
