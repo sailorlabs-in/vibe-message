@@ -18,7 +18,7 @@
     "preview-gateway": "node apps/gateway/dist/main.js",
     "preview-worker-service": "node apps/worker-service/dist/main.js",
     "preview-all": "npx --yes concurrently \"npm run preview-gateway\" \"npm run preview-worker-service\"",
-    "lint:all": "eslint apps/gateway/src apps/worker-service/src apps/frontend/src apps/notification-demo/app apps/notification-demo/lib libs --ext .ts,.tsx",
+    "lint:all": "nx run-many -t lint",
     "lint:gateway": "eslint apps/gateway/src --ext .ts",
     "lint:worker-service": "eslint apps/worker-service/src --ext .ts",
     "lint:frontend": "eslint apps/frontend/src --ext .ts,.tsx",

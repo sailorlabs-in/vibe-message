@@ -104,4 +104,108 @@ describe('HTTP Cron Jobs APIs (E2E)', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
   });
+
+  it('validates input, enforces limits, triggers run-now and handles missing jobs', async () => {
+    const badUrl = await request(t.server)
+      .post('/api/cron-jobs')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'Bad', url: 'ftp://example.com', schedule: '0 0 * * *' });
+    expect(badUrl.status).toBe(400);
+
+    const badSchedule = await request(t.server)
+      .post('/api/cron-jobs')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'Bad', url: 'https://example.com', schedule: 'not cron' });
+    expect(badSchedule.status).toBe(400);
+
+    const emptyTitle = await request(t.server)
+      .post('/api/cron-jobs')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: '   ', url: 'https://example.com', schedule: '0 0 * * *' });
+    expect(emptyTitle.status).toBe(400);
+
+    const notFound = await request(t.server)
+      .get('/api/cron-jobs/999999')
+      .set('Authorization', `Bearer ${token}`);
+    expect(notFound.status).toBe(404);
+
+    // Create a user with cron_job_limit = 1
+    const email = `cronlimit_${Date.now()}@example.com`;
+    const reg = await request(t.server)
+      .post('/api/auth/signup')
+      .send({ name: 'Cron User', email, password: 'Password@123' });
+    const uid = reg.body.data.user.id;
+    await request(t.server)
+      .patch(`/api/admin/users/${uid}/status`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'APPROVED' });
+    await request(t.server)
+      .patch(`/api/admin/users/${uid}/cron-job-limit`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ cronJobLimit: 1 });
+    const login = await request(t.server)
+      .post('/api/auth/login')
+      .send({ email, password: 'Password@123' });
+    const userToken = login.body.data.token;
+
+    const first = await request(t.server)
+      .post('/api/cron-jobs')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        title: 'User Job',
+        url: 'https://example.com/hook',
+        method: 'POST',
+        schedule: '*/15 * * * *',
+        timezone: 'UTC',
+        headers: { 'X-Test': '1' },
+        body: '{}',
+        timeout_seconds: 999,
+        retries: 99,
+        notify_on_failure: false,
+      });
+    expect([200, 201]).toContain(first.status);
+    expect(first.body.data.timeout_seconds).toBe(120);
+    expect(first.body.data.retries).toBe(3);
+
+    const second = await request(t.server)
+      .post('/api/cron-jobs')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ title: 'Over limit', url: 'https://example.com', schedule: '0 * * * *' });
+    expect([400, 403]).toContain(second.status);
+
+    const run = await request(t.server)
+      .post(`/api/cron-jobs/${first.body.data.id}/run`)
+      .set('Authorization', `Bearer ${userToken}`);
+    expect([200, 201]).toContain(run.status);
+
+    const upd = await request(t.server)
+      .patch(`/api/cron-jobs/${first.body.data.id}`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        url: 'https://example.com/updated',
+        method: 'PUT',
+        schedule: '0 1 * * *',
+        timezone: 'Asia/Kolkata',
+        headers: { 'X-Updated': '2' },
+        body: '{"a":1}',
+        timeout_seconds: 2,
+        retries: -1,
+        notify_on_failure: true,
+        is_enabled: false,
+      });
+    expect(upd.status).toBe(200);
+    expect(upd.body.data.timeout_seconds).toBe(5);
+    expect(upd.body.data.retries).toBe(0);
+
+    const badUpdTitle = await request(t.server)
+      .patch(`/api/cron-jobs/${first.body.data.id}`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ title: '  ' });
+    expect(badUpdTitle.status).toBe(400);
+
+    const del = await request(t.server)
+      .delete(`/api/cron-jobs/${first.body.data.id}`)
+      .set('Authorization', `Bearer ${userToken}`);
+    expect(del.status).toBe(200);
+  });
 });
