@@ -87,7 +87,7 @@ export class DevicesService {
   }
 
   async unregisterAllDevicesSystemWide(): Promise<void> {
-    await this.deviceTokenRepository.update({}, { is_active: false });
+    await this.deviceTokenRepository.update({ is_active: true }, { is_active: false });
   }
 
   async getDevicesByApp(appId: number, externalUserIds?: string[]): Promise<DeviceToken[]> {

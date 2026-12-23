@@ -1,3 +1,4 @@
+import { RedisService } from '@vibe-message/redis';
 import request from 'supertest';
 import { createTestApp, type TestApp } from '../utils/test-app';
 import { superAdmin } from '../utils/users';
@@ -14,12 +15,22 @@ describe('Auth APIs (E2E)', () => {
     await t.close();
   });
 
-  it('POST /api/auth/login - should fail with wrong credentials', async () => {
+  it('POST /api/auth/login - should fail with wrong credentials and wrong password', async () => {
     const res = await request(t.server)
       .post('/api/auth/login')
       .send({ email: 'nonexistent@example.com', password: 'wrongpassword' });
-
     expect(res.status).toBe(401);
+
+    const res2 = await request(t.server)
+      .post('/api/auth/login')
+      .send({ email: superAdmin().email, password: 'wrongpassword' });
+    expect(res2.status).toBe(401);
+  });
+
+  it('POST /api/auth/login - should return 400 validation error for invalid payload', async () => {
+    const res = await request(t.server).post('/api/auth/login').send({ email: 'not-an-email' });
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
   });
 
   it('POST /api/auth/login - should successfully log in Super Admin', async () => {
@@ -36,9 +47,14 @@ describe('Auth APIs (E2E)', () => {
     superAdminToken = res.body.data.token;
   });
 
-  it('GET /api/auth/me - should fail without auth token', async () => {
+  it('GET /api/auth/me - should fail without auth token or with invalid token', async () => {
     const res = await request(t.server).get('/api/auth/me');
     expect(res.status).toBe(401);
+
+    const res2 = await request(t.server)
+      .get('/api/auth/me')
+      .set('Authorization', 'Bearer invalid.jwt.token');
+    expect(res2.status).toBe(401);
   });
 
   it('GET /api/auth/me - should return profile for authenticated user', async () => {
@@ -51,19 +67,25 @@ describe('Auth APIs (E2E)', () => {
     expect(res.body.data.email).toBe(superAdmin().email);
   });
 
-  it('POST /api/auth/signup - should create a new user with PENDING status', async () => {
+  it('POST /api/auth/signup - should create a new user with PENDING status and reject duplicate email', async () => {
     const randomSuffix = Math.floor(Math.random() * 100000);
+    const email = `tester_${randomSuffix}@example.com`;
     const res = await request(t.server)
       .post('/api/auth/signup')
       .send({
         name: `Test User ${randomSuffix}`,
-        email: `tester_${randomSuffix}@example.com`,
+        email,
         password: 'Password@123',
       });
 
     expect([200, 201]).toContain(res.status);
     expect(res.body.success).toBe(true);
     expect(res.body.data.user.status).toBe('PENDING');
+
+    const dup = await request(t.server)
+      .post('/api/auth/signup')
+      .send({ name: 'Dup', email, password: 'Password@123' });
+    expect(dup.status).toBe(409);
   });
 
   it('PATCH /api/auth/profile - should update profile name', async () => {
@@ -80,12 +102,100 @@ describe('Auth APIs (E2E)', () => {
     expect(res.body.data.name).toBe('Super Administrator Updated');
   });
 
-  it('POST /api/auth/forgot-password - should handle reset password request', async () => {
+  it('POST /api/auth/forgot-password & reset-password - full flow + error cases', async () => {
+    const unknown = await request(t.server)
+      .post('/api/auth/forgot-password')
+      .send({ email: 'nobody-here@example.com' });
+    expect([200, 201]).toContain(unknown.status);
+
     const res = await request(t.server)
       .post('/api/auth/forgot-password')
       .send({ email: superAdmin().email });
-
     expect([200, 201]).toContain(res.status);
     expect(res.body.success).toBe(true);
+
+    const badReset = await request(t.server)
+      .post('/api/auth/reset-password')
+      .send({ token: 'nonexistent-token', newPassword: 'NewPassword@123' });
+    expect(badReset.status).toBe(400);
+
+    // Create dedicated user for password change, reset, verify & delete
+    const email = `flow_${Date.now()}@example.com`;
+    const signup = await request(t.server)
+      .post('/api/auth/signup')
+      .send({ name: 'Flow User', email, password: 'Password@123' });
+    const userId = signup.body.data.user.id;
+    const userToken = signup.body.data.token;
+
+    // Resend verification while pending
+    const resendOk = await request(t.server).post('/api/auth/resend-verification').send({ email });
+    expect([200, 201]).toContain(resendOk.status);
+
+    const resendMissing = await request(t.server)
+      .post('/api/auth/resend-verification')
+      .send({ email: 'missing-verify@example.com' });
+    expect(resendMissing.status).toBe(404);
+
+    // Invalid verification token
+    const badVerify = await request(t.server)
+      .post('/api/auth/verify-email')
+      .send({ token: 'bad-verify-token' });
+    expect(badVerify.status).toBe(400);
+
+    // Valid verification token in Redis approves user
+    const redis = t.app.get(RedisService);
+    await redis.client.set('email_verify:e2e-verify-tok', String(userId), 'EX', 60);
+    const verifyOk = await request(t.server)
+      .post('/api/auth/verify-email')
+      .send({ token: 'e2e-verify-tok' });
+    expect([200, 201]).toContain(verifyOk.status);
+    expect(verifyOk.body.data.status).toBe('APPROVED');
+
+    // Already verified resend fails
+    const resendAgain = await request(t.server)
+      .post('/api/auth/resend-verification')
+      .send({ email });
+    expect(resendAgain.status).toBe(400);
+
+    // Change password: wrong old fails, valid old succeeds
+    const wrongOld = await request(t.server)
+      .patch('/api/auth/change-password')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ oldPassword: 'WrongPassword@1', newPassword: 'Changed@123' });
+    expect(wrongOld.status).toBe(400);
+
+    const changeOk = await request(t.server)
+      .patch('/api/auth/change-password')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ oldPassword: 'Password@123', newPassword: 'Changed@123' });
+    expect(changeOk.status).toBe(200);
+
+    // Valid reset token updates password and invalidates token
+    await redis.client.set('pwd_reset:e2e-reset-tok', String(userId), 'EX', 60);
+    const resetOk = await request(t.server)
+      .post('/api/auth/reset-password')
+      .send({ token: 'e2e-reset-tok', newPassword: 'ResetDone@123' });
+    expect([200, 201]).toContain(resetOk.status);
+
+    const resetReuse = await request(t.server)
+      .post('/api/auth/reset-password')
+      .send({ token: 'e2e-reset-tok', newPassword: 'ResetAgain@123' });
+    expect(resetReuse.status).toBe(400);
+
+    const loginNew = await request(t.server)
+      .post('/api/auth/login')
+      .send({ email, password: 'ResetDone@123' });
+    expect([200, 201]).toContain(loginNew.status);
+
+    // Delete own account succeeds for normal user, blocked for super admin
+    const delOk = await request(t.server)
+      .delete('/api/auth/account')
+      .set('Authorization', `Bearer ${loginNew.body.data.token}`);
+    expect(delOk.status).toBe(200);
+
+    const delSuper = await request(t.server)
+      .delete('/api/auth/account')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect([400, 403]).toContain(delSuper.status);
   });
 });

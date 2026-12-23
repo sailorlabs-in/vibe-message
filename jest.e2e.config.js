@@ -60,6 +60,14 @@ module.exports = {
   coverageProvider: 'v8',
   coverageDirectory: '<rootDir>/coverage/e2e',
   coverageReporters: ['text', 'text-summary', 'lcov', 'json-summary'],
+  coverageThreshold: {
+    global: {
+      statements: 85,
+      lines: 85,
+      functions: 85,
+      branches: 68,
+    },
+  },
   collectCoverageFrom: [
     'apps/gateway/src/**/*.ts',
     'apps/worker-service/src/**/*.ts',
