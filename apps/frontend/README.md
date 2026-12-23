@@ -21,8 +21,8 @@ In development Vite proxies `/api` to the gateway, so run the gateway (and worke
 
 | Variable                                     | Purpose                                                                                                      |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `VITE_API_URL`                               | API base URL: an absolute URL, or `/api` (default) to use the same origin                                    |
-| `VITE_BACKEND_URL`                           | Dev proxy target for `/api` when `VITE_API_URL` is not absolute (default `http://localhost:3201`)            |
+| `VITE_API_URL`                               | API base URL: an absolute URL (used everywhere), or `/api` (default) for the console's own origin            |
+| `VITE_BACKEND_URL`                           | Gateway the browser calls in dev mode as `<VITE_BACKEND_URL>/api` (default `http://localhost:3201`)          |
 | `VITE_ADMIN_APP_ID`, `VITE_ADMIN_PUBLIC_KEY` | Fallback credentials of the internal notifications app (normally fetched from `GET /api/apps/system/public`) |
 
 In self-hosted mode the gateway serves `apps/frontend/dist` itself.

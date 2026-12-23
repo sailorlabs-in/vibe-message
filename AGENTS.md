@@ -230,7 +230,7 @@ src/
 
 - Keep `App.tsx` route-only. Put screen logic in `features/`. A component used by one feature lives there and moves to `components/` once a second feature needs it.
 - Imports: use `./x` inside the same folder and `@/...` (maps to `src/`) for everything else. Do not write `../../` chains.
-- API base URL: `VITE_API_URL` (absolute URL or `/api`). In dev, Vite proxies `/api` to `VITE_BACKEND_URL` (default `http://localhost:3201`). `VITE_ADMIN_APP_ID` / `VITE_ADMIN_PUBLIC_KEY` identify the internal notifications app.
+- API base URL: `VITE_API_URL` (absolute URL or `/api`). In dev mode the browser calls `<VITE_BACKEND_URL>/api` directly (default `http://localhost:3201`; the gateway allows every origin in development), unless `VITE_API_URL` is absolute. Production builds use `/api` on their own origin. `VITE_ADMIN_APP_ID` / `VITE_ADMIN_PUBLIC_KEY` identify the internal notifications app.
 - **Design:** `apps/frontend/DESIGN.md` is the contract (tokens, type, kit, motion). Read it before building UI; use the kit in `components/ui` and the tokens, never raw hex or the removed `theme-*` classes.
 - **Data:** every server call outside sign-in goes through RTK Query (`src/store/api/`, see its README). Add endpoints with `injectEndpoints` in the domain file, give them cache tags, and use the generated hooks in components. Default cache is 60 s (`CACHE_TIME`); the cache is reset on login, sign-up and logout. Only `loginUser`, `signupUser` and `getCurrentUser` stay as thunks in `authSlice`. Do not add new slices for server data.
 - Read errors with `getApiErrorMessage(error)` for display and branch on `getApiErrorCode(error)` (the server's `errorCode`), never on message text.
