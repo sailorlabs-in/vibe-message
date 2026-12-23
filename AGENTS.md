@@ -47,7 +47,8 @@ Run from the repo root.
 
 ```bash
 npm install                                   # also links the @vibe-message/* workspace packages
-npm run serve-all                             # dev: every app in watch mode
+npm run serve-all                             # dev: every app in watch mode (tools/dev/serve-all.js: clears leftovers first, stops the whole tree on Ctrl+C)
+npm run dev:clean                             # stop leftover dev processes and free ports 3200-3203
 npm run serve:self                            # same, with IS_SELF_HOSTED=true
 npm run serve:gateway                         # one app: also serve:worker-service, serve:frontend, serve:notification-demo
 npx nx build @vibe-message/gateway            # builds its libs first (^build)

@@ -46,19 +46,24 @@
     },
     "serve": {
       "continuous": true,
-      "executor": "@nx/js:node",
+      "executor": "nx:run-commands",
       "defaultConfiguration": "development",
-      "dependsOn": ["build"],
+      "dependsOn": ["^build"],
       "options": {
-        "buildTarget": "@vibe-message/worker-service:build",
-        "runBuildTargetDependencies": false
+        "cwd": "apps/worker-service",
+        "commands": [
+          "webpack-cli build --watch --node-env=development",
+          "node --preserve-symlinks --watch dist/main.js"
+        ],
+        "parallel": true
       },
       "configurations": {
-        "development": {
-          "buildTarget": "@vibe-message/worker-service:build:development"
-        },
+        "development": {},
         "production": {
-          "buildTarget": "@vibe-message/worker-service:build:production"
+          "commands": [
+            "webpack-cli build --watch --node-env=production",
+            "node --preserve-symlinks --watch dist/main.js"
+          ]
         }
       }
     }

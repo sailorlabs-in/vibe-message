@@ -19,7 +19,7 @@
       "executor": "nx:run-commands",
       "continuous": true,
       "options": {
-        "command": "npx next dev -p 3202",
+        "command": "next dev -p 3202",
         "cwd": "apps/notification-demo"
       }
     },
@@ -28,7 +28,7 @@
       "executor": "nx:run-commands",
       "continuous": true,
       "options": {
-        "command": "npx next start -p 3202",
+        "command": "next start -p 3202",
         "cwd": "apps/notification-demo"
       }
     }
