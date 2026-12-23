@@ -176,10 +176,10 @@ jobs:
           
           if [ -z "$DIFF_TARGET" ]; then
             echo "No previous commit context available. Rebuilding and deploying all components..."
-            ./update-component.sh frontend
-            ./update-component.sh backend
-            ./update-component.sh worker
-            ./update-component.sh demo
+            ./update-component.sh frontend-new
+            ./update-component.sh backend-new
+            ./update-component.sh worker-new
+            ./update-component.sh demo-new
             exit 0
           fi
           

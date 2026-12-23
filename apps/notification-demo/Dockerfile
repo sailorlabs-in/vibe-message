@@ -77,4 +77,6 @@ COPY --from=builder /app/apps/notification-demo/next.config.ts ./apps/notificati
 EXPOSE 3000
 
 WORKDIR /app/apps/notification-demo
-CMD ["npm", "start"]
+# package.json's `start` binds port 3202 for local dev; the container and k8s
+# Service/Ingress/probes expect port 3000.
+CMD ["/app/node_modules/.bin/next", "start", "-p", "3000"]
