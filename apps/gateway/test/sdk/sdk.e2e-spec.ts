@@ -2,6 +2,8 @@ import request from 'supertest';
 import { createTestApp, type TestApp } from '../utils/test-app';
 import { superAdmin } from '../utils/users';
 import { encryptPayload } from '@vibe-message/common';
+import { sessionCookie } from '../utils/http';
+import { pw } from '../utils/crypto';
 
 describe('SDK & Device Subscriber APIs (E2E)', () => {
   let t: TestApp;
@@ -20,20 +22,19 @@ describe('SDK & Device Subscriber APIs (E2E)', () => {
   beforeAll(async () => {
     t = await createTestApp();
 
-    const loginRes = await request(t.server).post('/api/auth/login').send({
-      email: superAdmin().email,
-      password: superAdmin().password,
-    });
-    token = loginRes.body.data.token;
+    const loginRes = await request(t.server)
+      .post('/api/auth/login')
+      .send({
+        email: superAdmin().email,
+        password: pw(superAdmin().password),
+      });
+    token = sessionCookie(loginRes);
 
     // Create an app for SDK tests
-    const appRes = await request(t.server)
-      .post('/api/apps')
-      .set('Authorization', `Bearer ${token}`)
-      .send({
-        name: 'SDK Testing App',
-        description: 'App for device registration and token verification',
-      });
+    const appRes = await request(t.server).post('/api/apps').set('Cookie', token).send({
+      name: 'SDK Testing App',
+      description: 'App for device registration and token verification',
+    });
     publicAppId = appRes.body.data.public_app_id;
     publicKey = appRes.body.data.public_key;
   });
@@ -71,7 +72,7 @@ describe('SDK & Device Subscriber APIs (E2E)', () => {
   it('GET /api/apps/:id/subscribers - should list registered devices for app', async () => {
     const res = await request(t.server)
       .get(`/api/apps/${publicAppId}/subscribers`)
-      .set('Authorization', `Bearer ${token}`);
+      .set('Cookie', token);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
