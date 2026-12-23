@@ -1,5 +1,11 @@
-import { IsEmail, IsString, MinLength, IsOptional } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { IsBoolean, IsEmail, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+
+/** Passwords are RSA-OAEP (SHA-256) ciphertext, base64; see GET /api/crypto/public-key. */
+const ENCRYPTED_PASSWORD = {
+  description:
+    'RSA-OAEP (SHA-256) ciphertext of the password, base64. Key: GET /api/crypto/public-key. Non-production helper: POST /api/crypto/encrypt.',
+};
 
 export class SignupDto {
   @ApiProperty()
@@ -10,9 +16,9 @@ export class SignupDto {
   @IsEmail()
   email!: string;
 
-  @ApiProperty({ minLength: 6 })
+  @ApiProperty(ENCRYPTED_PASSWORD)
   @IsString()
-  @MinLength(6)
+  @IsNotEmpty()
   password!: string;
 }
 
@@ -21,9 +27,20 @@ export class LoginDto {
   @IsEmail()
   email!: string;
 
-  @ApiProperty()
+  @ApiProperty(ENCRYPTED_PASSWORD)
   @IsString()
+  @IsNotEmpty()
   password!: string;
+
+  @ApiProperty({
+    required: false,
+    default: false,
+    description:
+      'Long session (JWT_REFRESH_EXPIRATION) with cookies that survive a browser restart, instead of a short-term one.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  keepMeSignedIn?: boolean;
 }
 
 export class UpdateProfileDto {
@@ -39,13 +56,14 @@ export class UpdateProfileDto {
 }
 
 export class ChangePasswordDto {
-  @ApiProperty()
+  @ApiProperty(ENCRYPTED_PASSWORD)
   @IsString()
+  @IsNotEmpty()
   oldPassword!: string;
 
-  @ApiProperty({ minLength: 6 })
+  @ApiProperty(ENCRYPTED_PASSWORD)
   @IsString()
-  @MinLength(6)
+  @IsNotEmpty()
   newPassword!: string;
 }
 
@@ -60,9 +78,9 @@ export class ResetPasswordDto {
   @IsString()
   token!: string;
 
-  @ApiProperty({ minLength: 6 })
+  @ApiProperty(ENCRYPTED_PASSWORD)
   @IsString()
-  @MinLength(6)
+  @IsNotEmpty()
   newPassword!: string;
 }
 

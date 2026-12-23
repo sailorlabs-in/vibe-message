@@ -10,9 +10,10 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { JwtPayload } from '@vibe-message/shared-constants';
 
+import { AUTH_COOKIES } from '../../auth/constants/auth.constants';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { ApprovedGuard } from '../../auth/guards/approved.guard';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
@@ -20,7 +21,7 @@ import { HttpCronService } from '../../http-cron/services/http-cron.service';
 import type { CreateCronJobDto, UpdateCronJobDto } from '../dtos/request/cron-job.dto';
 
 @ApiTags('Cron Jobs')
-@ApiBearerAuth()
+@ApiCookieAuth(AUTH_COOKIES.ACCESS_TOKEN)
 @UseGuards(JwtAuthGuard, ApprovedGuard)
 @Controller('cron-jobs')
 export class CronJobsController {

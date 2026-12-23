@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Put, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
+import { AUTH_COOKIES } from '../../auth/constants/auth.constants';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
@@ -23,7 +24,7 @@ export class SystemController {
   }
 
   @Get('settings')
-  @ApiBearerAuth()
+  @ApiCookieAuth(AUTH_COOKIES.ACCESS_TOKEN)
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('SUPER_ADMIN')
   @ApiOperation({ summary: 'Get global system settings (Super Admin only)' })
@@ -32,7 +33,7 @@ export class SystemController {
   }
 
   @Put('settings')
-  @ApiBearerAuth()
+  @ApiCookieAuth(AUTH_COOKIES.ACCESS_TOKEN)
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('SUPER_ADMIN')
   @ApiOperation({ summary: 'Update global system settings (Super Admin only)' })

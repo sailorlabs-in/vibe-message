@@ -2,6 +2,7 @@ export * from './admin.controller';
 export * from './apps.controller';
 export * from './auth.controller';
 export * from './cron-jobs.controller';
+export * from './crypto.controller';
 export * from './push.controller';
 export * from './sdk.controller';
 export * from './system.controller';

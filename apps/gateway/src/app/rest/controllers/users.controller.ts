@@ -1,7 +1,8 @@
 import { Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { JwtPayload } from '@vibe-message/shared-constants';
 
+import { AUTH_COOKIES } from '../../auth/constants/auth.constants';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { UsersService } from '../../users/services/users.service';
@@ -12,7 +13,7 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Post('enterprise-key/request')
-  @ApiBearerAuth()
+  @ApiCookieAuth(AUTH_COOKIES.ACCESS_TOKEN)
   @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Request an enterprise license key for self-hosting' })
   async requestEnterpriseKey(@CurrentUser() user: JwtPayload) {
@@ -21,7 +22,7 @@ export class UsersController {
   }
 
   @Post('enterprise-key/shuffle')
-  @ApiBearerAuth()
+  @ApiCookieAuth(AUTH_COOKIES.ACCESS_TOKEN)
   @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Regenerate/shuffle the enterprise license key' })
   async shuffleEnterpriseKey(@CurrentUser() user: JwtPayload) {

@@ -27,6 +27,9 @@ export const ErrorCodes = {
   AUTH_INVALID_VERIFICATION_TOKEN: 'auth.invalid-verification-token',
   AUTH_ALREADY_VERIFIED: 'auth.already-verified',
   AUTH_VERIFICATION_EMAIL_FAILED: 'auth.verification-email-failed',
+  AUTH_SESSION_EXPIRED: 'auth.session-expired',
+  AUTH_UNREADABLE_PASSWORD: 'auth.unreadable-password',
+  AUTH_WEAK_PASSWORD: 'auth.weak-password',
 
   // users
   USER_NOT_FOUND: 'user.not-found',
@@ -138,6 +141,18 @@ export const ERROR_DEFINITIONS: Record<ErrorCode, ErrorDefinition> = {
   [ErrorCodes.AUTH_VERIFICATION_EMAIL_FAILED]: {
     status: 400,
     message: 'Failed to send verification email',
+  },
+  [ErrorCodes.AUTH_SESSION_EXPIRED]: {
+    status: 401,
+    message: 'Your session has expired. Please sign in again.',
+  },
+  [ErrorCodes.AUTH_UNREADABLE_PASSWORD]: {
+    status: 400,
+    message: 'The password could not be read. Reload the page and try again.',
+  },
+  [ErrorCodes.AUTH_WEAK_PASSWORD]: {
+    status: 400,
+    message: 'Password must be at least 6 characters',
   },
 
   // users

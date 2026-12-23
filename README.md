@@ -29,7 +29,7 @@ Vibe Message is an **Nx monorepo** (npm workspaces) with four applications, the 
 
 ```mermaid
 graph TD
-    Dashboard[React dashboard: frontend] -->|HTTPS + Bearer JWT| GW[NestJS Gateway]
+    Dashboard[React dashboard: frontend] -->|HTTPS + httpOnly session cookies| GW[NestJS Gateway]
     Site[Customer website + vibe-message SDK] -->|/sdk/* encrypted payloads| GW
     Backend[Customer backend + server SDK] -->|/push/send encrypted payload| GW
     GW -->|SQL| DB[(PostgreSQL)]
@@ -62,7 +62,7 @@ src/
 ├── main.ts
 └── app/
     ├── app.module.ts
-    ├── auth/        # JWT auth, guards (auth, approved, roles)
+    ├── auth/        # cookie sessions, guards (auth, approved, roles)
     ├── users/       # users, warnings, enterprise keys, super-admin seed
     ├── apps/        # apps, members, credentials
     ├── devices/     # device registration
@@ -118,7 +118,7 @@ libs/
 
 ## Authentication
 
-- **Dashboard**: `POST /api/auth/login` returns a JWT (7 days). The frontend sends it as `Authorization: Bearer <token>`. New cloud accounts are `PENDING` until a super admin approves them.
+- **Dashboard**: `POST /api/auth/login` (password RSA-encrypted with the key from `GET /api/crypto/public-key`) sets httpOnly session cookies: a 15-minute access token and a rotating refresh token (`POST /api/auth/refresh`, `POST /api/auth/logout`). New cloud accounts are `PENDING` until a super admin approves them.
 - **Browser SDK**: identified by app id + public key; the registration payload is AES-encrypted with the public key.
 - **Server SDK**: identified by app id + secret key; the push payload is AES-encrypted with the secret key. Never ship the secret key to a browser.
 

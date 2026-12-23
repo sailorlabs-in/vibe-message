@@ -66,6 +66,31 @@ export const environmentSchema = z
 
     // Auth
     JWT_SECRET: required('JWT_SECRET'),
+    // Session cookies: a short access token plus a rotating refresh token.
+    JWT_ACCESS_EXPIRATION: str('15m'),
+    // Defaults to JWT_SECRET + ':refresh' (see transform below).
+    JWT_REFRESH_SECRET: optionalStr(),
+    // Session length with "Keep me signed in", and without it.
+    JWT_REFRESH_EXPIRATION: str('7d'),
+    JWT_REFRESH_EXPIRATION_SHORT_TERM: str('12h'),
+    // Signs the auth cookies; defaults to JWT_SECRET.
+    COOKIE_SECRET: optionalStr(),
+    // Empty = Secure only in cloud production (NODE_ENV=production, not self-hosted): self-hosted
+    // installs are often served over plain http, where browsers drop Secure cookies.
+    COOKIE_SECURE: optionalStr(),
+    COOKIE_SAME_SITE: z
+      .string()
+      .optional()
+      .transform((v) => (v ? v.trim().toLowerCase() : 'lax'))
+      .pipe(z.enum(['lax', 'strict', 'none'])),
+    // Empty = host-only cookies.
+    COOKIE_DOMAIN: optionalStr(),
+    // RSA key pair that protects passwords in transit (PEM inline, with \n escapes allowed, or a file path).
+    // Unset = a pair is generated once and shared through Redis.
+    RSA_PRIVATE_KEY: optionalStr(),
+    RSA_PRIVATE_KEY_PATH: optionalStr(),
+    RSA_PUBLIC_KEY: optionalStr(),
+    RSA_PUBLIC_KEY_PATH: optionalStr(),
     SUPER_ADMIN_EMAIL: required('SUPER_ADMIN_EMAIL'),
     SUPER_ADMIN_PASSWORD: required('SUPER_ADMIN_PASSWORD'),
     SUPER_ADMIN_NAME: str('Super Admin'),
@@ -138,6 +163,12 @@ export const environmentSchema = z
   .transform((env) => ({
     ...env,
     FRONTEND_URL: env.FRONTEND_URL ?? env.ALLOWED_ORIGINS.split(',')[0].trim(),
+    JWT_REFRESH_SECRET: env.JWT_REFRESH_SECRET ?? `${env.JWT_SECRET}:refresh`,
+    COOKIE_SECRET: env.COOKIE_SECRET ?? env.JWT_SECRET,
+    COOKIE_SECURE:
+      env.COOKIE_SECURE !== undefined
+        ? env.COOKIE_SECURE.trim().toLowerCase() === 'true'
+        : env.NODE_ENV === 'production' && !env.IS_SELF_HOSTED,
     SMTP_USER: env.SMTP_USER ?? '',
     SMTP_FROM: env.SMTP_FROM ?? env.SMTP_USER ?? 'service@sailorlabs.in',
   }));

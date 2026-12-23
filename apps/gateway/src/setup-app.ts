@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule, type OpenAPIObject } from '@nestjs/swagger';
 import type { Application, NextFunction, Request, Response } from 'express';
 
+import { AUTH_COOKIES } from './app/auth/constants/auth.constants';
 import { createCorsDelegate } from './app/common/utils/cors.util';
 import { validationExceptionFactory } from './app/common/utils/validation-exception.util';
 import { SECRET_USER_FIELDS } from './app/users/utils/user-serializer.util';
@@ -19,6 +20,7 @@ interface AppSettings {
   isProduction: boolean;
   isSelfHosted: boolean;
   allowedOrigins: string[];
+  frontendUrl?: string;
   swaggerUser: string;
   swaggerPass: string;
 }
@@ -31,6 +33,7 @@ function appSettings(app: INestApplication): AppSettings {
     isProduction: config.get<boolean>('app.isProduction') ?? nodeEnv.toLowerCase() === 'production',
     isSelfHosted: config.get<boolean>('app.isSelfHosted') ?? false,
     allowedOrigins: config.get<string[]>('app.allowedOrigins') ?? [],
+    frontendUrl: config.get<string>('app.frontendUrl'),
     swaggerUser: config.get<string>('app.swaggerUser') ?? '',
     swaggerPass: config.get<string>('app.swaggerPass') ?? '',
   };
@@ -83,7 +86,13 @@ function setupSwagger(app: INestApplication, expressApp: Application, settings: 
     .setTitle('Vibe Message API')
     .setDescription('FCM-style notification platform backend')
     .setVersion('1.0.0')
-    .addBearerAuth()
+    .addCookieAuth(AUTH_COOKIES.ACCESS_TOKEN, {
+      type: 'apiKey',
+      in: 'cookie',
+      name: AUTH_COOKIES.ACCESS_TOKEN,
+      description:
+        'Signed httpOnly session cookie set by POST /api/auth/login (in non-production, encrypt the password first with POST /api/crypto/encrypt)',
+    })
     .addTag('Health', 'System health checks')
     .addTag(
       'External Notifications APIs',

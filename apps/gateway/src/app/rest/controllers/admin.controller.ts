@@ -9,12 +9,16 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+// UserStatus stays type-only: a value import changes the Swagger metadata of the status query.
 import type { JwtPayload, UserStatus } from '@vibe-message/shared-constants';
+import { UserStatus as UserStatusValue } from '@vibe-message/shared-constants';
 
+import { AUTH_COOKIES } from '../../auth/constants/auth.constants';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { AuthService } from '../../auth/services/auth.service';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { DevicesService } from '../../devices/services/devices.service';
 import { InternalNotificationService } from '../../system/services/internal-notification.service';
@@ -27,7 +31,7 @@ import type {
 } from '../../users/types/user.types';
 
 @ApiTags('Admin')
-@ApiBearerAuth()
+@ApiCookieAuth(AUTH_COOKIES.ACCESS_TOKEN)
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('SUPER_ADMIN')
 @Controller('admin')
@@ -35,7 +39,8 @@ export class AdminController {
   constructor(
     private readonly usersService: UsersService,
     private readonly devicesService: DevicesService,
-    private readonly internalNotificationService: InternalNotificationService
+    private readonly internalNotificationService: InternalNotificationService,
+    private readonly authService: AuthService
   ) {}
 
   @Get('notifications')
@@ -52,7 +57,12 @@ export class AdminController {
 
   @Patch('users/:id/status')
   async updateUserStatus(@Param('id') id: string, @Body() data: UpdateUserStatusRequest) {
-    const user = await this.usersService.updateUserStatus(parseInt(id, 10), data);
+    const userId = parseInt(id, 10);
+    const user = await this.usersService.updateUserStatus(userId, data);
+    if (data.status === UserStatusValue.BANNED) {
+      // A ban takes effect at once: every session of the user ends.
+      await this.authService.revokeAllSessions(userId);
+    }
     return { success: true, data: user };
   }
 
@@ -104,7 +114,9 @@ export class AdminController {
 
   @Delete('users/:id')
   async deleteUser(@CurrentUser() admin: JwtPayload, @Param('id') id: string) {
-    const result = await this.usersService.deleteUserBySuperAdmin(parseInt(id, 10), admin.userId);
+    const userId = parseInt(id, 10);
+    const result = await this.usersService.deleteUserBySuperAdmin(userId, admin.userId);
+    await this.authService.revokeAllSessions(userId);
     return { success: true, message: 'User deleted successfully', data: result };
   }
 
