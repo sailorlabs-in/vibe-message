@@ -21,10 +21,13 @@ export interface NotificationPayload {
   silent?: boolean;
 }
 
-/** Claims carried by the dashboard JWT. */
+/** Claims carried by the dashboard access token (cookie `vm_at`). */
 export interface JwtPayload {
   userId: number;
   email: string;
   role: UserRole;
   status: UserStatus;
+  /** Session id; the session lives in Redis until logout, revocation or expiry. */
+  sid?: string;
+  tokenType?: 'access' | 'refresh';
 }

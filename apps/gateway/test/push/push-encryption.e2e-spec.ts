@@ -4,6 +4,8 @@ import { createTestApp, type TestApp } from '../utils/test-app';
 import { superAdmin } from '../utils/users';
 import { Notification } from '@vibe-message/database';
 import { isPayloadEncrypted, decryptPayload, SYSTEM_ENCRYPTION_KEY } from '@vibe-message/common';
+import { sessionCookie } from '../utils/http';
+import { pw } from '../utils/crypto';
 
 describe('Push & Payload Confidentiality Encryption APIs (E2E)', () => {
   let t: TestApp;
@@ -20,20 +22,19 @@ describe('Push & Payload Confidentiality Encryption APIs (E2E)', () => {
   beforeAll(async () => {
     t = await createTestApp();
 
-    const loginRes = await request(t.server).post('/api/auth/login').send({
-      email: superAdmin().email,
-      password: superAdmin().password,
-    });
-    token = loginRes.body.data.token;
+    const loginRes = await request(t.server)
+      .post('/api/auth/login')
+      .send({
+        email: superAdmin().email,
+        password: pw(superAdmin().password),
+      });
+    token = sessionCookie(loginRes);
 
     // Create an app for testing push
-    const appRes = await request(t.server)
-      .post('/api/apps')
-      .set('Authorization', `Bearer ${token}`)
-      .send({
-        name: 'Encryption Test App',
-        description: 'Verifies database confidentiality and preview endpoint',
-      });
+    const appRes = await request(t.server).post('/api/apps').set('Cookie', token).send({
+      name: 'Encryption Test App',
+      description: 'Verifies database confidentiality and preview endpoint',
+    });
     publicAppId = appRes.body.data.public_app_id;
   });
 
@@ -44,7 +45,7 @@ describe('Push & Payload Confidentiality Encryption APIs (E2E)', () => {
   it('POST /api/apps/:id/push - should send notification and store encrypted payload in DB', async () => {
     const res = await request(t.server)
       .post(`/api/apps/${publicAppId}/push`)
-      .set('Authorization', `Bearer ${token}`)
+      .set('Cookie', token)
       .send({
         notification: testPayload,
       });
@@ -81,7 +82,7 @@ describe('Push & Payload Confidentiality Encryption APIs (E2E)', () => {
   it('GET /api/apps/:id/notifications - should return notifications with encrypted payload_json', async () => {
     const res = await request(t.server)
       .get(`/api/apps/${publicAppId}/notifications`)
-      .set('Authorization', `Bearer ${token}`);
+      .set('Cookie', token);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -96,7 +97,7 @@ describe('Push & Payload Confidentiality Encryption APIs (E2E)', () => {
   it('GET /api/apps/:id/notifications/:notificationId/preview-payload - should decrypt and preview payload securely', async () => {
     const res = await request(t.server)
       .get(`/api/apps/${publicAppId}/notifications/${notificationId}/preview-payload`)
-      .set('Authorization', `Bearer ${token}`);
+      .set('Cookie', token);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -113,7 +114,7 @@ describe('Push & Payload Confidentiality Encryption APIs (E2E)', () => {
   it('GET /api/apps/:id/notifications/:notificationId/logs - should get delivery logs', async () => {
     const res = await request(t.server)
       .get(`/api/apps/${publicAppId}/notifications/${notificationId}/logs`)
-      .set('Authorization', `Bearer ${token}`);
+      .set('Cookie', token);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -123,7 +124,7 @@ describe('Push & Payload Confidentiality Encryption APIs (E2E)', () => {
   it('DELETE /api/apps/:id/notifications/:notificationId - should delete notification', async () => {
     const res = await request(t.server)
       .delete(`/api/apps/${publicAppId}/notifications/${notificationId}`)
-      .set('Authorization', `Bearer ${token}`);
+      .set('Cookie', token);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);

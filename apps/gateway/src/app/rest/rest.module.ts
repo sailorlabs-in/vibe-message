@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AppsModule } from '../apps/apps.module';
 import { AuthModule } from '../auth/auth.module';
+import { CryptoModule } from '../crypto/crypto.module';
 import { DevicesModule } from '../devices/devices.module';
 import { DripModule } from '../drip/drip.module';
 import { HttpCronModule } from '../http-cron/http-cron.module';
@@ -14,6 +15,7 @@ import {
   AppsController,
   AuthController,
   CronJobsController,
+  CryptoController,
   PushController,
   SdkController,
   SystemController,
@@ -27,6 +29,7 @@ import {
 @Module({
   imports: [
     AuthModule,
+    CryptoModule,
     UsersModule,
     AppsModule,
     DevicesModule,
@@ -44,6 +47,7 @@ import {
     AdminController,
     SystemController,
     CronJobsController,
+    CryptoController,
   ],
 })
 export class RestModule {}

@@ -223,7 +223,7 @@ export const Users: React.FC = () => {
     setConfirm({
       title: `Ban ${u.name}?`,
       description:
-        'They cannot sign in again. A session they already have keeps working until it expires (up to 7 days), because access is read from their sign-in token. You can unban them later.',
+        'They are signed out everywhere right away and cannot use the dashboard. You can unban them later.',
       confirmLabel: 'Ban user',
       variant: 'danger',
       run: () => setStatus(u, 'BANNED', `${u.name} banned`, 'Could not ban this user.'),

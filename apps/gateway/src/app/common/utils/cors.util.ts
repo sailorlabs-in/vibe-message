@@ -12,6 +12,8 @@ export interface CorsSettings {
   isSelfHosted: boolean;
   nodeEnv: string;
   allowedOrigins: string[];
+  /** The dashboard's own address; always trusted with credentials. */
+  frontendUrl?: string;
 }
 
 const logger = new Logger('Cors');
@@ -22,15 +24,38 @@ export function isPublicCorsPath(path: string): boolean {
   return PUBLIC_CORS_PATHS.some((p) => requestPath === p || requestPath.startsWith(`${p}/`));
 }
 
+const toOrigin = (url: string | undefined): string | undefined => {
+  if (!url) {
+    return undefined;
+  }
+  try {
+    return new URL(url).origin;
+  } catch {
+    return undefined;
+  }
+};
+
 /**
  * Per-request CORS options: every origin is allowed in self-hosted mode, in
  * development and on public paths; otherwise only ALLOWED_ORIGINS (and
  * requests without an Origin header).
+ *
+ * The dashboard session lives in httpOnly cookies, so credentials are only
+ * allowed for trusted origins (ALLOWED_ORIGINS and FRONTEND_URL), and for any
+ * origin in development. Other origins may still call the public SDK routes,
+ * which need no cookies.
  */
 export function createCorsDelegate(settings: CorsSettings): CorsOptionsDelegate<Request> {
+  const trusted = new Set(
+    [...settings.allowedOrigins, settings.frontendUrl]
+      .map((origin) => toOrigin(origin?.trim()))
+      .filter((origin): origin is string => Boolean(origin))
+  );
+  const isDevelopment = settings.nodeEnv === 'development';
+
   return (req: Request, callback: (err: Error | null, options: CorsOptions) => void) => {
-    const allowAll =
-      settings.isSelfHosted || settings.nodeEnv === 'development' || isPublicCorsPath(req.path);
+    const allowAll = settings.isSelfHosted || isDevelopment || isPublicCorsPath(req.path);
+    const origin = req.headers.origin;
 
     callback(null, {
       origin: (origin, originCallback) => {
@@ -40,7 +65,7 @@ export function createCorsDelegate(settings: CorsSettings): CorsOptionsDelegate<
         logger.error(`Blocked by CORS: ${origin}`);
         return originCallback(new Error('Not allowed by CORS'), false);
       },
-      credentials: true,
+      credentials: isDevelopment || !origin || trusted.has(origin),
     });
   };
 }

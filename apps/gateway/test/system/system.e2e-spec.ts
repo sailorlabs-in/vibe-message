@@ -2,6 +2,8 @@ import request from 'supertest';
 import { createTestApp, type TestApp } from '../utils/test-app';
 import { superAdmin } from '../utils/users';
 import { decryptPayload, SYSTEM_ENCRYPTION_KEY } from '@vibe-message/common';
+import { pw } from '../utils/crypto';
+import { sessionCookie } from '../utils/http';
 
 describe('System APIs (E2E)', () => {
   let t: TestApp;
@@ -10,11 +12,13 @@ describe('System APIs (E2E)', () => {
   beforeAll(async () => {
     t = await createTestApp();
 
-    const loginRes = await request(t.server).post('/api/auth/login').send({
-      email: superAdmin().email,
-      password: superAdmin().password,
-    });
-    superAdminToken = loginRes.body.data.token;
+    const loginRes = await request(t.server)
+      .post('/api/auth/login')
+      .send({
+        email: superAdmin().email,
+        password: pw(superAdmin().password),
+      });
+    superAdminToken = sessionCookie(loginRes);
   });
 
   afterAll(async () => {
@@ -34,9 +38,7 @@ describe('System APIs (E2E)', () => {
   });
 
   it('GET /api/system/settings - should return full system settings for Super Admin', async () => {
-    const res = await request(t.server)
-      .get('/api/system/settings')
-      .set('Authorization', `Bearer ${superAdminToken}`);
+    const res = await request(t.server).get('/api/system/settings').set('Cookie', superAdminToken);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -46,7 +48,7 @@ describe('System APIs (E2E)', () => {
   it('PUT /api/system/settings - should update global system settings', async () => {
     const res = await request(t.server)
       .put('/api/system/settings')
-      .set('Authorization', `Bearer ${superAdminToken}`)
+      .set('Cookie', superAdminToken)
       .send({
         default_retention_days: 30,
         hide_forgot_password: true,
@@ -61,10 +63,10 @@ describe('System APIs (E2E)', () => {
     const email = `sysuser_${Date.now()}@example.com`;
     const reg = await request(t.server)
       .post('/api/auth/signup')
-      .send({ name: 'Regular User', email, password: 'Password@123' });
+      .send({ name: 'Regular User', email, password: pw('Password@123') });
     const res = await request(t.server)
       .get('/api/system/settings')
-      .set('Authorization', `Bearer ${reg.body.data.token}`);
+      .set('Cookie', sessionCookie(reg));
     expect(res.status).toBe(403);
   });
 });

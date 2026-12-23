@@ -1,13 +1,14 @@
 import type { ReactNode } from 'react';
-import React, { createContext, useCallback, useContext, useEffect, useMemo } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import type { User } from '@/types';
 import { useAppDispatch, useAppSelector } from '@/store/store';
-import { getCurrentUser, logoutUser } from '@/store/slices/authSlice';
+import { getCurrentUser, logoutUser, sessionEnded } from '@/store/slices/authSlice';
+import { hasSessionHint, onSessionExpired } from '@/utils/session';
 
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  logout: () => void;
+  logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
 
@@ -15,17 +16,27 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const dispatch = useAppDispatch();
-  const { user, loading, token } = useAppSelector((state) => state.auth);
+  const { user, loading } = useAppSelector((state) => state.auth);
+  const restored = useRef(false);
 
-  // Check for existing token on mount and fetch user data
+  // Restore the session on boot. The cookies are httpOnly, so only ask /auth/me when the
+  // session hint says this browser signed in (anonymous visitors make no auth calls).
   useEffect(() => {
-    if (token && !user) {
+    if (restored.current) {
+      return;
+    }
+    restored.current = true;
+    if (hasSessionHint() && !user) {
       dispatch(getCurrentUser());
     }
-  }, [dispatch, token, user]);
+  }, [dispatch, user]);
 
-  const logout = useCallback(() => {
-    dispatch(logoutUser());
+  // The axios instance announces a session the gateway refused to refresh. Clearing the user
+  // lets ProtectedRoute send the user to /login; public pages stay where they are.
+  useEffect(() => onSessionExpired(() => dispatch(sessionEnded())), [dispatch]);
+
+  const logout = useCallback(async () => {
+    await dispatch(logoutUser());
     window.location.href = '/';
   }, [dispatch]);
 

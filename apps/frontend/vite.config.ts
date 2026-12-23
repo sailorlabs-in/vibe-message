@@ -42,7 +42,8 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: true,
-      port: parseInt(env.PORT || '3200', 10),
+      port: parseInt(env.FRONTEND_PORT || '3200', 10),
+      strictPort: true,
       headers: {
         // Allow service worker to control the root scope
         'Service-Worker-Allowed': '/',

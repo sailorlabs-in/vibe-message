@@ -9,10 +9,11 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { ErrorCodes, type JwtPayload } from '@vibe-message/shared-constants';
 import { WebPushService } from '@vibe-message/web-push';
 
+import { AUTH_COOKIES } from '../../auth/constants/auth.constants';
 import type { AppWithStats, CreateAppRequest, UpdateAppRequest } from '../../apps/types/app.types';
 import { AppsService } from '../../apps/services/apps.service';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
@@ -38,7 +39,7 @@ function assertNotViewer(app: AppWithStats, message: string): void {
 }
 
 @ApiTags('Apps')
-@ApiBearerAuth()
+@ApiCookieAuth(AUTH_COOKIES.ACCESS_TOKEN)
 @UseGuards(JwtAuthGuard)
 @Controller('apps')
 export class AppsController {

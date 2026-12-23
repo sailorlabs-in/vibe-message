@@ -16,7 +16,7 @@ const RESENT_COOLDOWN_MS = 5000;
 /**
  * Where signed-in users land when their account cannot use the dashboard yet: waiting for
  * email verification or admin approval, or banned. Also catches users whose stored session
- * predates their approval (status lives in the JWT, so they must sign in again).
+ * predates their approval (status lives in the session token, so they must sign in again).
  */
 export const Pending: React.FC = () => {
   const navigate = useNavigate();
@@ -41,9 +41,9 @@ export const Pending: React.FC = () => {
 
   useEffect(() => () => window.clearTimeout(resentTimer.current), []);
 
-  const signOut = () => {
+  const signOut = async () => {
+    await dispatch(logoutUser());
     navigate('/login', { replace: true });
-    dispatch(logoutUser());
   };
 
   const handleResend = async () => {

@@ -10,10 +10,13 @@ import type { Server } from 'http';
 import { DataSource } from 'typeorm';
 
 import { AppModule } from '../../src/app/app.module';
+import { CryptoService } from '../../src/app/crypto/services/crypto.service';
 import { PushService } from '../../src/app/push/services/push.service';
 import { InternalNotificationService } from '../../src/app/system/services/internal-notification.service';
 import { UsersService } from '../../src/app/users/services/users.service';
 import { configureApp } from '../../src/setup-app';
+
+import { setPasswordPublicKey } from './crypto';
 // Shared e2e stubs (jest maps 'vibe-message' / 'web-push' / 'nodemailer' to them);
 // tools/ is not an Nx project.
 // eslint-disable-next-line @nx/enforce-module-boundaries
@@ -73,6 +76,8 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   await app.get(UsersService).ensureSuperAdminCreated();
   await app.get(InternalNotificationService).getOrCreateInternalApp();
   await app.get(PushService).ensureNotificationsEncrypted();
+  // Lets pw() encrypt passwords the way the dashboard does.
+  setPasswordPublicKey(app.get(CryptoService).publicKey);
 
   const queues = new Map<QueueName, Queue>();
   const queue = (name: QueueName): Queue => {

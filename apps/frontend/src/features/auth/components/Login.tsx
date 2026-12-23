@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Button, Callout, Field, Input } from '@/components/ui';
+import { Button, Callout, Checkbox, Field, Input } from '@/components/ui';
 import { useSystem } from '@/context/SystemContext';
 import { useAppDispatch, useAppSelector } from '@/store/store';
 import { clearError, loginUser } from '@/store/slices/authSlice';
@@ -27,6 +27,7 @@ export const Login: React.FC = () => {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [keepMeSignedIn, setKeepMeSignedIn] = useState(false);
   const [errors, setErrors] = useState<LoginErrors>({});
   const [attempted, setAttempted] = useState(false);
   const { ref: submitRef, shake } = useShake();
@@ -57,7 +58,7 @@ export const Login: React.FC = () => {
       return;
     }
     setAttempted(true);
-    const result = await dispatch(loginUser({ email: email.trim(), password }));
+    const result = await dispatch(loginUser({ email: email.trim(), password, keepMeSignedIn }));
     if (loginUser.rejected.match(result)) {
       shake();
     }
@@ -127,6 +128,14 @@ export const Login: React.FC = () => {
             />
           )}
         </Field>
+
+        <Checkbox
+          name="keep-me-signed-in"
+          label="Keep me signed in"
+          description="Stay signed in on this device after you close the browser. Leave it off on a shared computer."
+          checked={keepMeSignedIn}
+          onChange={(e) => setKeepMeSignedIn(e.target.checked)}
+        />
 
         <div ref={submitRef} className="pt-1">
           <Button type="submit" size="lg" loading={loading} className="w-full">

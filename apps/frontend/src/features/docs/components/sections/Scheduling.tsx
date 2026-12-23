@@ -144,9 +144,10 @@ export const Scheduling: React.FC = () => (
     <Prose>
       <p>
         Open the app&apos;s Scheduled tab and delete the notification, or call{' '}
-        <code>DELETE /apps/:appId/notifications/:id</code> with a dashboard token. The row is
-        removed; when its delayed job fires, it finds nothing and does nothing. Viewers cannot
-        cancel. There is no way to edit a scheduled notification: cancel it and schedule a new one.
+        <code>DELETE /apps/:appId/notifications/:id</code> with a signed-in dashboard session. The
+        row is removed; when its delayed job fires, it finds nothing and does nothing. Viewers
+        cannot cancel. There is no way to edit a scheduled notification: cancel it and schedule a
+        new one.
       </p>
       <p>
         The Scheduled tab lists up to 100 notifications whose time is still in the future, soonest

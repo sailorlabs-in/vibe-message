@@ -3,18 +3,30 @@ import { setupListeners } from '@reduxjs/toolkit/query';
 import type { TypedUseSelectorHook } from 'react-redux';
 import { useDispatch, useSelector } from 'react-redux';
 import { baseApi } from '@/store/api/baseApi';
-import { getCurrentUser, loginUser, logoutUser, signupUser } from '@/store/slices/authSlice';
+import {
+  getCurrentUser,
+  loginUser,
+  logoutUser,
+  sessionEnded,
+  signupUser,
+} from '@/store/slices/authSlice';
 import type { RootState } from './rootReducer';
 import rootReducer from './rootReducer';
 
 /**
  * Clears the RTK Query cache whenever the session changes, so one user never
  * sees data cached for another (login, signup, logout, which account deletion
- * also dispatches, or a token that `getCurrentUser` found invalid).
+ * also dispatches, a session the gateway refused to refresh, or a failed `getCurrentUser`).
  */
 const sessionListener = createListenerMiddleware();
 sessionListener.startListening({
-  matcher: isAnyOf(loginUser.fulfilled, signupUser.fulfilled, logoutUser, getCurrentUser.rejected),
+  matcher: isAnyOf(
+    loginUser.fulfilled,
+    signupUser.fulfilled,
+    logoutUser.fulfilled,
+    sessionEnded,
+    getCurrentUser.rejected
+  ),
   effect: (_action, listenerApi) => {
     listenerApi.dispatch(baseApi.util.resetApiState());
   },

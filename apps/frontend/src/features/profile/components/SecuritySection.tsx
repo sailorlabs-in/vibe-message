@@ -145,6 +145,7 @@ export const SecuritySection: React.FC = () => {
         currentRef.current?.focus();
         currentRef.current?.select();
       }
+      // `auth.weak-password` and `auth.unreadable-password` carry a message meant for the user.
       toast.error(
         getApiErrorMessage(err, 'Could not change your password. Check the current one.')
       );

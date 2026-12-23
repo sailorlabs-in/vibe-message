@@ -21,8 +21,8 @@ In development Vite proxies `/api` to the gateway, so run the gateway (and worke
 
 | Variable                                     | Purpose                                                                                                      |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `VITE_API_URL`                               | API base URL: an absolute URL, or `/api` (default) to use the same origin                                    |
-| `VITE_BACKEND_URL`                           | Dev proxy target for `/api` when `VITE_API_URL` is not absolute (default `http://localhost:3201`)            |
+| `VITE_API_URL`                               | API base URL: an absolute URL (used everywhere), or `/api` (default) for the console's own origin            |
+| `VITE_BACKEND_URL`                           | Gateway the browser calls in dev mode as `<VITE_BACKEND_URL>/api` (default `http://localhost:3201`)          |
 | `VITE_ADMIN_APP_ID`, `VITE_ADMIN_PUBLIC_KEY` | Fallback credentials of the internal notifications app (normally fetched from `GET /api/apps/system/public`) |
 
 In self-hosted mode the gateway serves `apps/frontend/dist` itself.
@@ -52,7 +52,8 @@ src/
 ```
 
 - `@/` maps to `src/`. Use `./x` within a folder and `@/...` everywhere else.
-- Auth: the JWT from `/auth/login` is stored in `localStorage` (`token`) and sent as `Authorization: Bearer`; a 401 signs the user out.
+- Auth: the session lives in httpOnly cookies set by the gateway on login and sign-up (`vm_at`, a short-lived access token, and `vm_rt`, the refresh token). The axios instance in `utils/api.ts` sends them with `withCredentials: true`; on a 401 it calls `POST /api/auth/refresh` once and retries, and when that fails it fires `vm:session-expired` so the user is cleared and `ProtectedRoute` sends them to `/login`. Sign-out calls `POST /api/auth/logout`. JavaScript cannot read the cookies, so `localStorage.vm_session` is only a hint that a session exists (it decides whether `/auth/me` is called on boot).
+- Passwords (login, sign-up, change and reset password) are never sent in plain text: `utils/passwordEncryption.ts` encrypts them with RSA-OAEP (SHA-256) using the key from `GET /api/crypto/public-key` (WebCrypto, or `node-forge` loaded on demand where `crypto.subtle` is missing, e.g. plain http on a LAN address).
 - Errors: show `error.response.data.message`; branch on `error.response.data.errorCode`.
 - `/system/public-settings` is AES-encrypted by the gateway and decrypted in `utils/crypto.ts` to decide whether forgot-password and email verification are shown.
 

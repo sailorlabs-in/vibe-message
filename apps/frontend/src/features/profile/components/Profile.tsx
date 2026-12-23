@@ -149,7 +149,7 @@ const Profile: React.FC = () => {
 
       <div className="grid gap-8 md:grid-cols-[15rem_1fr] lg:grid-cols-[16rem_1fr]">
         <aside className="hidden md:block">
-          <div className="sticky top-6 space-y-6">
+          <div className="sticky top-20 space-y-6 lg:top-6">
             <div className="flex items-center gap-3 px-1">
               <Avatar name={user?.name} email={user?.email} size={40} />
               <div className="min-w-0">

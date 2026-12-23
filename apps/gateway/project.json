@@ -51,7 +51,7 @@
         "cwd": "apps/gateway",
         "commands": [
           "webpack-cli build --watch --node-env=development",
-          "node --watch dist/main.js"
+          "node --preserve-symlinks --watch dist/main.js"
         ],
         "parallel": true
       },
@@ -60,10 +60,11 @@
         "production": {
           "commands": [
             "webpack-cli build --watch --node-env=production",
-            "node --watch dist/main.js"
+            "node --preserve-symlinks --watch dist/main.js"
           ]
         }
-      }
+      },
+      "dependsOn": ["^build"]
     }
   }
 }

@@ -131,7 +131,40 @@ export const Configuration: React.FC = () => (
           type: 'string',
           required: true,
           children:
-            'Signs dashboard sessions (HS256, 7 days). Changing it signs everyone out. Use 32 random bytes or more.',
+            'Signs the dashboard access token (vm_at cookie), and by default the refresh token and the cookies. Changing it signs everyone out. Use 32 random bytes or more.',
+        },
+        {
+          name: 'JWT_ACCESS_EXPIRATION',
+          type: 'duration',
+          def: '15m',
+          children:
+            'Lifetime of the access token. The console refreshes it silently with POST /api/auth/refresh.',
+        },
+        {
+          name: 'JWT_REFRESH_EXPIRATION',
+          type: 'duration',
+          def: '7d',
+          children:
+            'Session length when "Keep me signed in" is ticked; the cookies survive a browser restart.',
+        },
+        {
+          name: 'JWT_REFRESH_EXPIRATION_SHORT_TERM',
+          type: 'duration',
+          def: '12h',
+          children: 'Session length without "Keep me signed in"; the cookies end with the browser.',
+        },
+        {
+          name: 'COOKIE_SECURE',
+          type: 'boolean',
+          def: 'auto',
+          children:
+            'Adds the Secure flag to the session cookies. Unset: on in cloud production only. Set true for a self-hosted console served over https.',
+        },
+        {
+          name: 'RSA_PRIVATE_KEY',
+          type: 'PEM',
+          children:
+            'Key pair that protects passwords in transit (RSA-OAEP, at least 2048 bits). Unset: one is generated once and kept in Redis. RSA_PRIVATE_KEY_PATH reads it from a file.',
         },
         {
           name: 'SUPER_ADMIN_EMAIL',

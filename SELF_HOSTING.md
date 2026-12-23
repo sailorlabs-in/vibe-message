@@ -57,6 +57,10 @@ VIBE_MAIN_SERVER_URL=https://vibemessage.sailorlabs.in/api
 
 # Security
 JWT_SECRET=use-a-strong-random-jwt-secret-string
+# Serving the console over https? Mark the session cookies Secure.
+COOKIE_SECURE=false
+# Optional: RSA key pair for passwords in transit (unset = generated once and kept in Redis)
+# RSA_PRIVATE_KEY=
 
 # VAPID
 VAPID_PUBLIC_KEY=your_vapid_public_key

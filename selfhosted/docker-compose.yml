@@ -32,6 +32,11 @@ x-backend-env: &backend-env
   REDIS_TLS: ${REDIS_TLS:-false}
 
   JWT_SECRET: ${JWT_SECRET:-change-this-to-a-secure-key-in-production}
+  # Set to true when the console is served over https (session cookies get the Secure flag)
+  COOKIE_SECURE: ${COOKIE_SECURE:-}
+  # Optional RSA key pair for passwords in transit; unset = generated once and kept in Redis
+  RSA_PRIVATE_KEY: ${RSA_PRIVATE_KEY:-}
+  RSA_PUBLIC_KEY: ${RSA_PUBLIC_KEY:-}
   # Encrypts stored notification payloads: gateway and worker must share it
   VIBE_SYSTEM_KEY: ${VIBE_SYSTEM_KEY:-vibe_sys_k9x2m4p7q1w8e3r5t6y0u2i4o8p1a3s5}
 

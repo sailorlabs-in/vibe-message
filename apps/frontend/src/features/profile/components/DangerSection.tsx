@@ -42,7 +42,7 @@ export const DangerSection: React.FC = () => {
 
   const onDelete = async () => {
     try {
-      // On success the mutation ends the session (token removed, API cache reset).
+      // On success the mutation ends the session (cookies cleared, API cache reset).
       await deleteAccount().unwrap();
       toast.success('Account deleted');
       navigate('/', { replace: true });

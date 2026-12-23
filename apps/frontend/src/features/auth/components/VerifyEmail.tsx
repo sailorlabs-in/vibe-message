@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ButtonLink, Callout, DispatchLoader } from '@/components/ui';
 import { useAppDispatch } from '@/store/store';
 import { logoutUser } from '@/store/slices/authSlice';
+import { hasSessionHint } from '@/utils/session';
 import { getApiErrorMessage, useVerifyEmailMutation } from '@/store/api';
 import { AuthHeader } from './AuthHeader';
 import { SuccessMark } from './SuccessMark';
@@ -35,9 +36,9 @@ export const VerifyEmail: React.FC = () => {
     verifyEmail({ token })
       .unwrap()
       .then(() => {
-        // Account status lives in the JWT. Drop any session in this browser so the next
-        // sign-in carries the approved status.
-        if (localStorage.getItem('token')) {
+        // Account status lives in the session token. Drop any session in this browser so the
+        // next sign-in carries the approved status.
+        if (hasSessionHint()) {
           dispatch(logoutUser());
         }
         setStatus('verified');

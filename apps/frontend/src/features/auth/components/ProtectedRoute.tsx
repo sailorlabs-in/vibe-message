@@ -2,6 +2,7 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { LoadingBlock } from '@/components/ui';
+import { hasSessionHint } from '@/utils/session';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -19,9 +20,10 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 }) => {
   const { user, loading } = useAuth();
   const location = useLocation();
-  const hasToken = typeof window !== 'undefined' && !!localStorage.getItem('token');
+  // The session cookies are httpOnly: the hint says one is being restored (AuthProvider).
+  const restoring = hasSessionHint();
 
-  if (!user && (loading || hasToken)) {
+  if (!user && (loading || restoring)) {
     return <LoadingBlock label="Checking your session" className="min-h-screen" size="lg" />;
   }
 

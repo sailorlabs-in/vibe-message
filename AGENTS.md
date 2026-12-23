@@ -47,7 +47,8 @@ Run from the repo root.
 
 ```bash
 npm install                                   # also links the @vibe-message/* workspace packages
-npm run serve-all                             # dev: every app in watch mode
+npm run serve-all                             # dev: every app in watch mode (tools/dev/serve-all.js: clears leftovers first, stops the whole tree on Ctrl+C)
+npm run dev:clean                             # stop leftover dev processes and free ports 3200-3203
 npm run serve:self                            # same, with IS_SELF_HOSTED=true
 npm run serve:gateway                         # one app: also serve:worker-service, serve:frontend, serve:notification-demo
 npx nx build @vibe-message/gateway            # builds its libs first (^build)
@@ -156,10 +157,12 @@ Module-boundary tags are enforced by `@nx/enforce-module-boundaries` in `eslint.
 
 ## Auth and authorization
 
-- **Dashboard auth is a Bearer JWT**, not a cookie. `POST /auth/signup` and `POST /auth/login` return `{ token, user }`; the token (HS256, `JWT_SECRET`, 7 days) carries `{ userId, email, role, status }`. The frontend keeps it in `localStorage` (`token`) and sends `Authorization: Bearer <token>`; a 401 clears it. Passwords are hashed with bcrypt.
-- Because `role` and `status` come from the token, a user must sign in again after approval or a role change to get the new claims.
+- **Dashboard auth is a cookie session** (same model as the Relayflow chat-app). `POST /auth/signup` and `POST /auth/login` return `{ success, data: { user } }` and set two signed (HMAC, `COOKIE_SECRET`) httpOnly cookies: `vm_at`, the access JWT (`JWT_SECRET`, `JWT_ACCESS_EXPIRATION` 15m, path `/`, claims `{ userId, email, role, status, sid, tokenType }`), and `vm_rt`, the refresh JWT (`JWT_REFRESH_SECRET`, path `/api/auth`). Tokens never appear in bodies or `localStorage`; Bearer headers are ignored. Code: `app/auth/services/auth-cookie.service.ts`, `auth-session.service.ts`.
+- **Sessions live in Redis** (`auth:session:<sid>`, `auth:user-sessions:<userId>`); the guard rejects an access token whose session is gone. `POST /auth/refresh` rotates the refresh token (single use; a reused one ends the session, with a 10 s grace for parallel tabs) and reloads `role`/`status` from the database, so approvals apply within one access-token lifetime. `POST /auth/logout` ends the session. Login's `keepMeSignedIn` picks `JWT_REFRESH_EXPIRATION` (7d, persistent cookies) or `JWT_REFRESH_EXPIRATION_SHORT_TERM` (12h, browser-session cookies). Changing the password ends the user's other sessions; resetting it, deleting the account, a ban or an admin delete end all of them.
+- **Passwords travel RSA-encrypted.** Every password field of `/auth/login`, `/auth/signup`, `/auth/change-password` and `/auth/reset-password` is base64 RSA-OAEP (SHA-256) ciphertext made with the key from `GET /crypto/public-key` (`app/crypto`, `RSA_PRIVATE_KEY`; unset = a pair generated once and shared through Redis, like VAPID). Login treats unreadable ciphertext as `auth.invalid-credentials`; the other routes answer `auth.unreadable-password`, and `auth.weak-password` under 6 characters. `POST /crypto/encrypt` (non-production only) encrypts for Swagger. Passwords are hashed with bcrypt.
+- Cookies are `Secure` per `COOKIE_SECURE` (default: cloud production only), `SameSite` per `COOKIE_SAME_SITE` (default `lax`). CORS sends `Access-Control-Allow-Credentials` only for `ALLOWED_ORIGINS`/`FRONTEND_URL` (any origin in development).
 - **Roles**: `SUPER_ADMIN`, `ADMIN` (every normal user). **Statuses**: `PENDING`, `APPROVED`, `BANNED`. Cloud sign-ups start `PENDING` with `app_limit=5` and `cron_job_limit=10`; self-hosted sign-ups start `APPROVED` with no limits. The super admin is seeded at boot from `SUPER_ADMIN_*` if none exists.
-- **Guards** (`app/auth/guards`): `JwtAuthGuard` verifies the Bearer token and sets `req.user`; `ApprovedGuard` rejects users who are not `APPROVED` (super admins pass); `RolesGuard` + `@Roles('SUPER_ADMIN')` protects `/admin/*` and `PUT /system/settings`. App, cron-job and most account routes use `JwtAuthGuard` + `ApprovedGuard`.
+- **Guards** (`app/auth/guards`): `JwtAuthGuard` verifies the `vm_at` cookie and its Redis session and sets `req.user`; `ApprovedGuard` rejects users who are not `APPROVED` (super admins pass); `RolesGuard` + `@Roles('SUPER_ADMIN')` protects `/admin/*` and `PUT /system/settings`. App, cron-job and most account routes use `JwtAuthGuard` + `ApprovedGuard`.
 - **App-member roles** are checked in the apps service: `owner` (the app's `user_id`, or an `app_members` row), `moderator`, `viewer`; super admins act as `superadmin` on every app. Viewers cannot edit or push; only the owner rotates, deletes or manages members; changing `retention_days` needs `can_manage_retention`.
 - **Email verification and password reset** use random 32-byte tokens stored in Redis (`email_verify:<token>`, 24 h; `pwd_reset:<token>`) and links built from `FRONTEND_URL`.
 - **SDK auth** (no JWT):
@@ -229,7 +232,7 @@ src/
 
 - Keep `App.tsx` route-only. Put screen logic in `features/`. A component used by one feature lives there and moves to `components/` once a second feature needs it.
 - Imports: use `./x` inside the same folder and `@/...` (maps to `src/`) for everything else. Do not write `../../` chains.
-- API base URL: `VITE_API_URL` (absolute URL or `/api`). In dev, Vite proxies `/api` to `VITE_BACKEND_URL` (default `http://localhost:3201`). `VITE_ADMIN_APP_ID` / `VITE_ADMIN_PUBLIC_KEY` identify the internal notifications app.
+- API base URL: `VITE_API_URL` (absolute URL or `/api`). In dev mode the browser calls `<VITE_BACKEND_URL>/api` directly (default `http://localhost:3201`; the gateway allows every origin in development), unless `VITE_API_URL` is absolute. Production builds use `/api` on their own origin. `VITE_ADMIN_APP_ID` / `VITE_ADMIN_PUBLIC_KEY` identify the internal notifications app.
 - **Design:** `apps/frontend/DESIGN.md` is the contract (tokens, type, kit, motion). Read it before building UI; use the kit in `components/ui` and the tokens, never raw hex or the removed `theme-*` classes.
 - **Data:** every server call outside sign-in goes through RTK Query (`src/store/api/`, see its README). Add endpoints with `injectEndpoints` in the domain file, give them cache tags, and use the generated hooks in components. Default cache is 60 s (`CACHE_TIME`); the cache is reset on login, sign-up and logout. Only `loginUser`, `signupUser` and `getCurrentUser` stay as thunks in `authSlice`. Do not add new slices for server data.
 - Read errors with `getApiErrorMessage(error)` for display and branch on `getApiErrorCode(error)` (the server's `errorCode`), never on message text.

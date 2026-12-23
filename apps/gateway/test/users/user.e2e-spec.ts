@@ -1,6 +1,8 @@
 import request from 'supertest';
 import { createTestApp, type TestApp } from '../utils/test-app';
 import { superAdmin } from '../utils/users';
+import { sessionCookie } from '../utils/http';
+import { pw } from '../utils/crypto';
 
 describe('User & Enterprise License APIs (E2E)', () => {
   let t: TestApp;
@@ -11,11 +13,13 @@ describe('User & Enterprise License APIs (E2E)', () => {
   beforeAll(async () => {
     t = await createTestApp();
 
-    const loginRes = await request(t.server).post('/api/auth/login').send({
-      email: superAdmin().email,
-      password: superAdmin().password,
-    });
-    token = loginRes.body.data.token;
+    const loginRes = await request(t.server)
+      .post('/api/auth/login')
+      .send({
+        email: superAdmin().email,
+        password: pw(superAdmin().password),
+      });
+    token = sessionCookie(loginRes);
     userId = loginRes.body.data.user.id;
   });
 
@@ -42,7 +46,7 @@ describe('User & Enterprise License APIs (E2E)', () => {
   it('POST /api/user/enterprise-key/request - should request an enterprise license key', async () => {
     const res = await request(t.server)
       .post('/api/user/enterprise-key/request')
-      .set('Authorization', `Bearer ${token}`);
+      .set('Cookie', token);
 
     expect([200, 201]).toContain(res.status);
     expect(res.body.success).toBe(true);
@@ -53,7 +57,7 @@ describe('User & Enterprise License APIs (E2E)', () => {
     // Generate key for user via admin endpoint
     const genRes = await request(t.server)
       .post(`/api/admin/users/${userId}/enterprise-key`)
-      .set('Authorization', `Bearer ${token}`);
+      .set('Cookie', token);
 
     expect([200, 201]).toContain(genRes.status);
     expect(genRes.body.success).toBe(true);
@@ -74,7 +78,7 @@ describe('User & Enterprise License APIs (E2E)', () => {
   it('POST /api/user/enterprise-key/shuffle - should regenerate enterprise key', async () => {
     const res = await request(t.server)
       .post('/api/user/enterprise-key/shuffle')
-      .set('Authorization', `Bearer ${token}`);
+      .set('Cookie', token);
 
     expect([200, 201]).toContain(res.status);
     expect(res.body.success).toBe(true);

@@ -28,7 +28,7 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
   const initializingRef = useRef(false);
   const initializedRef = useRef(false);
   const clientRef = useRef<any>(null);
-  const { user, token } = useAppSelector((state) => state.auth);
+  const { user } = useAppSelector((state) => state.auth);
   // Public credentials of the internal "Admin Panel Notifications" app (long RTK Query cache).
   const [loadInternalAppCredentials] = useLazyGetInternalAppCredentialsQuery();
 
@@ -254,11 +254,11 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
 
   // Auto-initialize when permission is granted and user is logged in
   useEffect(() => {
-    if (user && permissionStatus === 'granted' && !initializedRef.current && token) {
+    if (user && permissionStatus === 'granted' && !initializedRef.current) {
       initializedRef.current = true;
       initializeNotifications();
     }
-  }, [user, permissionStatus, token, initializeNotifications]);
+  }, [user, permissionStatus, initializeNotifications]);
 
   const requestPermission = useCallback(async () => {
     try {

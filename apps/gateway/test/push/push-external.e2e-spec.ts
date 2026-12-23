@@ -2,6 +2,8 @@ import request from 'supertest';
 import { createTestApp, type TestApp } from '../utils/test-app';
 import { superAdmin } from '../utils/users';
 import { encryptPayload } from '@vibe-message/common';
+import { sessionCookie } from '../utils/http';
+import { pw } from '../utils/crypto';
 
 describe('External Push SDK API /push/send (E2E)', () => {
   let t: TestApp;
@@ -12,19 +14,18 @@ describe('External Push SDK API /push/send (E2E)', () => {
   beforeAll(async () => {
     t = await createTestApp();
 
-    const loginRes = await request(t.server).post('/api/auth/login').send({
-      email: superAdmin().email,
-      password: superAdmin().password,
-    });
-    token = loginRes.body.data.token;
-
-    const appRes = await request(t.server)
-      .post('/api/apps')
-      .set('Authorization', `Bearer ${token}`)
+    const loginRes = await request(t.server)
+      .post('/api/auth/login')
       .send({
-        name: 'External SDK Sender App',
-        description: 'App for testing /push/send encrypted dispatch',
+        email: superAdmin().email,
+        password: pw(superAdmin().password),
       });
+    token = sessionCookie(loginRes);
+
+    const appRes = await request(t.server).post('/api/apps').set('Cookie', token).send({
+      name: 'External SDK Sender App',
+      description: 'App for testing /push/send encrypted dispatch',
+    });
 
     publicAppId = appRes.body.data.public_app_id;
     secretKey = appRes.body.data.secret_key;
