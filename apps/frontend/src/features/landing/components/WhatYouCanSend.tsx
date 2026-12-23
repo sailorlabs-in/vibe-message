@@ -2,6 +2,7 @@ import React from 'react';
 import { RiFocus3Line, RiCalendarScheduleLine, RiEyeOffLine } from '@remixicon/react';
 import { NotificationCard } from '@/components/ui';
 import { DripSweep } from './DripSweep';
+import { MaskedHeading } from './MaskedHeading';
 
 const OPTIONS = [
   {
@@ -29,13 +30,13 @@ export const WhatYouCanSend: React.FC = () => (
     <div className="mx-auto max-w-page px-4 py-20 sm:px-6 sm:py-28">
       <div className="grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-20">
         <div>
-          <h2
+          <MaskedHeading
             id="send-heading"
             className="font-display text-4xl font-normal tracking-[-0.01em] text-ink sm:text-5xl"
           >
             Reach one person, everyone, or each user at their own 9 am
-          </h2>
-          <p className="mt-4 max-w-prose text-base text-ink-soft">
+          </MaskedHeading>
+          <p data-reveal className="mt-4 max-w-prose text-base text-ink-soft">
             The same call covers the common cases. Pick who gets it, whether they see it, and when
             it goes out.
           </p>
@@ -44,6 +45,7 @@ export const WhatYouCanSend: React.FC = () => (
           {OPTIONS.map(({ icon: Icon, title, text, snippet }) => (
             <li
               key={title}
+              data-reveal
               className="grid gap-x-4 gap-y-2 py-6 sm:grid-cols-[1.5rem_minmax(0,1fr)]"
             >
               <Icon size={20} className="mt-0.5 text-primary" aria-hidden />
@@ -63,13 +65,15 @@ export const WhatYouCanSend: React.FC = () => (
 
       <div className="mt-20 grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-20">
         <div>
-          <h3 className="text-2xl font-extrabold text-ink">Drip campaigns that wait for morning</h3>
-          <p className="mt-3 max-w-prose text-base text-ink-soft">
+          <h3 data-reveal className="text-2xl font-extrabold text-ink">
+            Drip campaigns that wait for morning
+          </h3>
+          <p data-reveal className="mt-3 max-w-prose text-base text-ink-soft">
             Build a sequence in the dashboard: each step has a delay in days, a local send time and
             a message. Every device gets the step when its own timezone reaches that time, counted
             from the day it registered, and never gets the same step twice.
           </p>
-          <div className="mt-6 max-w-sm">
+          <div data-reveal className="mt-6 max-w-sm">
             <p className="mb-2 text-xs font-semibold text-ink-muted">
               Step 2, three days after registering
             </p>
@@ -82,7 +86,9 @@ export const WhatYouCanSend: React.FC = () => (
             />
           </div>
         </div>
-        <DripSweep />
+        <div data-reveal className="min-w-0">
+          <DripSweep />
+        </div>
       </div>
     </div>
   </section>

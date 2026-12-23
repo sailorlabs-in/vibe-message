@@ -1,5 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RiCheckDoubleLine, RiCheckLine, RiSendPlane2Line } from '@remixicon/react';
+import {
+  RiCameraLine,
+  RiCheckDoubleLine,
+  RiCheckLine,
+  RiFlashlightLine,
+  RiSendPlane2Line,
+} from '@remixicon/react';
 import { NotificationCard } from '@/components/ui';
 import { LogoMark } from '@/components/layout/Logo';
 import { DUR, EASE, gsap, motion, useGSAP } from '@/lib/gsap';
@@ -40,8 +46,14 @@ const HOLD_SECONDS = 4.2;
  *
  * Default CSS is the settled state, so reduced motion (and no JS) shows the final frame.
  */
-export const DispatchScene: React.FC = () => {
+export interface DispatchSceneProps {
+  /** Seconds to wait after mount before the first scenario starts (the hero intro runs first). */
+  startDelay?: number;
+}
+
+export const DispatchScene: React.FC<DispatchSceneProps> = ({ startDelay = 0 }) => {
   const root = useRef<HTMLDivElement>(null);
+  const mountedAt = useRef(performance.now());
   const tl = useRef<gsap.core.Timeline | null>(null);
   const playable = useRef({ inView: true, tabVisible: true });
   const [index, setIndex] = useState(0);
@@ -56,18 +68,27 @@ export const DispatchScene: React.FC = () => {
       const q = gsap.utils.selector(root);
       const fills = q('[data-fill]');
 
+      // Start state, applied before paint so the settled frame never flashes.
+      gsap.set(q('[data-ch]'), { opacity: 0 });
+      gsap.set(fills, { opacity: 1 });
+      gsap.set(q('[data-fill="v"]'), { scaleY: 0 });
+      gsap.set(q('[data-fill="h"]'), { scaleX: 0 });
+      gsap.set(q('[data-card]'), { opacity: 0, y: -14, scale: 0.97 });
+      gsap.set(q('[data-tick="sent"], [data-tick="done"]'), { opacity: 0 });
+      gsap.set(q('[data-hub="ready"]'), { opacity: 1 });
+      gsap.set(q('[data-hub="queued"], [data-hub="done"]'), { opacity: 0 });
+
+      // Only the first run waits for the hero intro; StrictMode re-runs keep the same clock.
+      const elapsed = (performance.now() - mountedAt.current) / 1000;
+      const lead = Math.max(0, startDelay - elapsed);
       const t = gsap.timeline({ paused: true, defaults: { ease: EASE.out } });
-      t.set(q('[data-ch]'), { opacity: 0 })
-        .set(fills, { opacity: 1 })
-        .set(q('[data-fill="v"]'), { scaleY: 0 })
-        .set(q('[data-fill="h"]'), { scaleX: 0 })
-        .set(q('[data-card]'), { opacity: 0, y: -14, scale: 0.97 })
-        .set(q('[data-tick="sent"], [data-tick="done"]'), { opacity: 0 })
-        .set(q('[data-hub="ready"]'), { opacity: 1 })
-        .set(q('[data-hub="queued"], [data-hub="done"]'), { opacity: 0 });
 
       // 1. The call types out.
-      t.to(q('[data-ch]'), { opacity: 1, duration: 0.01, stagger: 0.011, ease: 'none' }, 0.3);
+      t.to(
+        q('[data-ch]'),
+        { opacity: 1, duration: 0.01, stagger: 0.011, ease: 'none' },
+        lead + 0.3
+      );
 
       // 2. Send presses.
       t.addLabel('send', '+=0.35')
@@ -233,26 +254,27 @@ export const DispatchScene: React.FC = () => {
         </span>
       </div>
 
-      {/* Wire: Vibe Message -> bus -> devices */}
+      {/* Wire: Vibe Message -> bus -> devices. Columns are 3fr / 2fr, so their centres
+          sit at 30% and 80%; the bus spans between them and fills outwards from 50%. */}
       <div className="relative h-8 sm:h-4">
         <div className="absolute inset-y-0 left-1/2 -ml-px">
           <Wire seg="trunk" className="h-full" />
         </div>
-        <div className="absolute left-1/4 right-1/4 top-4 hidden h-px bg-line-strong sm:block">
+        <div className="absolute left-[30%] right-[20%] top-4 hidden h-px bg-line-strong sm:block">
           <span
             data-fill="h"
-            className="absolute inset-y-0 left-0 w-1/2 origin-right bg-signal opacity-0"
+            className="absolute inset-y-0 left-0 w-[40%] origin-right bg-signal opacity-0"
           />
           <span
             data-fill="h"
-            className="absolute inset-y-0 right-0 w-1/2 origin-left bg-signal opacity-0"
+            className="absolute inset-y-0 right-0 w-[60%] origin-left bg-signal opacity-0"
           />
         </div>
       </div>
 
-      <div className="grid sm:grid-cols-2">
+      <div className="grid sm:grid-cols-[3fr_2fr]">
         <div className="hidden flex-col items-center px-2 sm:flex">
-          <Wire seg="drop" className="h-3" />
+          <Wire seg="drop" className="min-h-3 flex-1" />
           <Laptop
             card={
               <NotificationCard
@@ -268,7 +290,7 @@ export const DispatchScene: React.FC = () => {
           <Receipt label="Chrome on macOS" />
         </div>
         <div className="flex flex-col items-center px-2">
-          <Wire seg="drop" className="h-3" />
+          <Wire seg="drop" className="min-h-3 flex-1" />
           <Phone
             card={
               <NotificationCard
@@ -328,42 +350,81 @@ const Receipt: React.FC<{ label: string }> = ({ label }) => (
   </div>
 );
 
-/** Laptop frame with a browser window and the notification banner top-right. */
+/**
+ * Renders device-screen content at a larger virtual size and scales it down, so the
+ * notification has real-device proportions instead of truncating in a tiny frame.
+ */
+const ScreenScale: React.FC<{ scale: string; size: string; children: React.ReactNode }> = ({
+  scale,
+  size,
+  children,
+}) => <div className={cn('absolute left-0 top-0 origin-top-left', scale, size)}>{children}</div>;
+
+/** 16:10 laptop: lid with camera, screen with a menu bar and browser window, and the base. */
 const Laptop: React.FC<{ card: React.ReactNode }> = ({ card }) => (
-  <div className="w-full max-w-[18.5rem]">
-    <div className="rounded-t-[12px] bg-[#1c2740] p-[6px] pb-0">
-      <div className="relative aspect-[16/10] overflow-hidden rounded-t-[5px] bg-[#e7ebf2]">
-        <div className="absolute inset-x-3 bottom-0 top-3 rounded-t-[6px] bg-white/80">
-          <div className="flex h-4 items-center gap-1 border-b border-[#d7dde8] px-2">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#c4ccda]" />
-            <span className="h-1.5 w-1.5 rounded-full bg-[#c4ccda]" />
-            <span className="ml-2 h-1.5 w-20 rounded-full bg-[#dfe4ec]" />
+  <div className="w-full max-w-[20rem]">
+    <div className="relative mx-[5%] rounded-t-[14px] bg-[#1c2740] px-[7px] pb-[8px] pt-[10px]">
+      <span className="absolute left-1/2 top-[3.5px] h-[4px] w-[4px] -translate-x-1/2 rounded-full bg-[#0b1222]" />
+      <div className="relative aspect-[16/10] overflow-hidden rounded-[3px] bg-[#e7ebf2]">
+        <ScreenScale scale="scale-75" size="h-[133.34%] w-[133.34%]">
+          <div className="flex h-[18px] items-center gap-3 bg-white/70 px-3">
+            <span className="h-2 w-2 rounded-full bg-[#9aa6bb]" />
+            <span className="h-1.5 w-8 rounded-full bg-[#c4ccda]" />
+            <span className="h-1.5 w-6 rounded-full bg-[#c4ccda]" />
+            <span className="ml-auto h-1.5 w-10 rounded-full bg-[#c4ccda]" />
           </div>
-          <div className="space-y-1.5 p-3">
-            <span className="block h-2 w-2/5 rounded-full bg-[#cfd6e2]" />
-            <span className="block h-1.5 w-4/5 rounded-full bg-[#e1e6ee]" />
-            <span className="block h-1.5 w-3/5 rounded-full bg-[#e1e6ee]" />
+          <div className="absolute inset-x-6 bottom-0 top-[34px] rounded-t-[8px] bg-white shadow-[0_8px_24px_-12px_rgb(19_32_58/0.35)]">
+            <div className="flex h-6 items-center gap-1.5 border-b border-[#e3e7ee] px-3">
+              <span className="h-2 w-2 rounded-full bg-[#f1a7a0]" />
+              <span className="h-2 w-2 rounded-full bg-[#f4d58d]" />
+              <span className="h-2 w-2 rounded-full bg-[#a8d8b0]" />
+              <span className="ml-3 h-3 w-40 rounded-[4px] bg-[#eef1f5]" />
+            </div>
+            <div className="space-y-2.5 p-5">
+              <span className="block h-3 w-2/5 rounded-full bg-[#cfd6e2]" />
+              <span className="block h-2 w-4/5 rounded-full bg-[#e1e6ee]" />
+              <span className="block h-2 w-3/5 rounded-full bg-[#e1e6ee]" />
+              <span className="block h-2 w-2/3 rounded-full bg-[#e1e6ee]" />
+            </div>
           </div>
-        </div>
-        <div data-card className="absolute right-2 top-2 w-[82%] origin-top-right">
-          {card}
-        </div>
+          <div data-card className="absolute right-3 top-[26px] w-[70%] origin-top-right">
+            {card}
+          </div>
+        </ScreenScale>
       </div>
     </div>
-    <div className="-mx-3 h-2.5 rounded-b-[10px] bg-[#2a3654]" />
+    <div className="relative h-[10px] rounded-b-[12px] rounded-t-[2px] bg-[#2a3654]">
+      <span className="absolute left-1/2 top-0 h-[4px] w-[18%] -translate-x-1/2 rounded-b-[6px] bg-[#1c2740]" />
+    </div>
   </div>
 );
 
-/** Phone frame showing the lock screen. */
+/** A real phone shape (9:19.5): Dynamic Island, lock-screen clock, the notification, and
+ * the torch and camera buttons at the bottom. */
 const Phone: React.FC<{ card: React.ReactNode }> = ({ card }) => (
-  <div className="w-full max-w-[14.5rem] rounded-device bg-[#1c2740] p-[6px]">
-    <div className="relative h-[15.5rem] overflow-hidden rounded-[17px] bg-[#13203a] px-2.5 pt-3">
-      <div className="mx-auto h-4 w-16 rounded-full bg-black/40" />
-      <p className="mt-3 text-center text-4xl font-bold tabular text-white/90">9:41</p>
-      <p className="text-center text-2xs text-white/55">Monday 4 January</p>
-      <div data-card className="mt-4 origin-top">
-        {card}
-      </div>
+  <div className="aspect-[9/19.5] w-[200px] rounded-[32px] bg-[#1c2740] p-[6px] sm:w-[192px] sm:rounded-[30px]">
+    <div className="relative h-full w-full overflow-hidden rounded-[26px] bg-[#13203a] sm:rounded-[24px]">
+      <ScreenScale scale="scale-[0.7]" size="h-[142.86%] w-[142.86%]">
+        <span className="absolute left-1/2 top-[12px] h-[26px] w-[86px] -translate-x-1/2 rounded-full bg-black" />
+        <p className="pt-[60px] text-center text-[14px] font-medium text-white/70">
+          Monday 4 January
+        </p>
+        <p className="text-center text-[72px] font-semibold leading-none tracking-tight tabular text-white/90">
+          9:41
+        </p>
+        <div data-card className="mt-8 origin-top px-3">
+          {card}
+        </div>
+        <div className="absolute inset-x-0 bottom-[30px] flex justify-between px-9 text-white/80">
+          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10">
+            <RiFlashlightLine size={20} />
+          </span>
+          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10">
+            <RiCameraLine size={20} />
+          </span>
+        </div>
+        <span className="absolute bottom-[10px] left-1/2 h-[5px] w-[120px] -translate-x-1/2 rounded-full bg-white/70" />
+      </ScreenScale>
     </div>
   </div>
 );

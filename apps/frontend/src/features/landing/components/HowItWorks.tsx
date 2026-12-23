@@ -1,6 +1,9 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { CodeBlock, type CodeSample } from '@/components/ui';
+import { gsap, motion, useGSAP } from '@/lib/gsap';
+import { HandNote } from './HandNote';
+import { MaskedHeading } from './MaskedHeading';
 
 interface Step {
   title: string;
@@ -98,62 +101,131 @@ await server.silentNotification({
   },
 ];
 
-export const HowItWorks: React.FC = () => (
-  <section
-    id="how-it-works"
-    aria-labelledby="how-heading"
-    className="scroll-mt-16 border-t border-line"
-  >
-    <div className="mx-auto grid max-w-page gap-12 px-4 py-20 sm:px-6 sm:py-28 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] lg:gap-20">
-      <div className="lg:sticky lg:top-24 lg:self-start">
-        <h2
-          id="how-heading"
-          className="font-display text-4xl font-normal tracking-[-0.01em] text-ink sm:text-5xl"
-        >
-          Three steps to your first push
-        </h2>
-        <p className="mt-4 text-base text-ink-soft">
-          Start by creating an app in the dashboard. It gives you an app id, a public key for the
-          browser and a secret key for your server.
-        </p>
-        <p className="mt-4 text-sm text-ink-soft">
-          Every option is in the{' '}
-          <Link to="/docs" className="font-semibold text-primary hover:underline">
-            SDK reference
-          </Link>
-          .
-        </p>
-      </div>
+/** Where on the viewport a step counts as "reached". */
+const LINE = '62%';
 
-      <ol className="relative space-y-14">
-        {STEPS.map((step, i) => (
-          <li
-            key={step.title}
-            className="relative grid gap-4 sm:grid-cols-[2.5rem_minmax(0,1fr)] sm:gap-6"
+export const HowItWorks: React.FC = () => {
+  const list = useRef<HTMLOListElement>(null);
+
+  // The connector between steps draws as you scroll (scrubbed), and each step number
+  // ticks on when its row reaches the reading line. Final state is all ticked and drawn.
+  useGSAP(
+    () => {
+      if (motion.reduced()) {
+        return;
+      }
+      const q = gsap.utils.selector(list);
+      q('[data-step]').forEach((step) => {
+        const on = step.querySelector('[data-num-on]');
+        const fill = step.querySelector('[data-connector-fill]');
+        gsap.set(on, { opacity: 0, scale: 0.6 });
+        gsap.to(on, {
+          opacity: 1,
+          scale: 1,
+          duration: 0.35,
+          ease: 'back.out(2.4)',
+          scrollTrigger: {
+            trigger: step,
+            start: `top ${LINE}`,
+            toggleActions: 'play none none reverse',
+          },
+        });
+        if (fill) {
+          gsap.fromTo(
+            fill,
+            { scaleY: 0 },
+            {
+              scaleY: 1,
+              ease: 'none',
+              scrollTrigger: {
+                trigger: step,
+                start: `top+=48 ${LINE}`,
+                end: `bottom+=56 ${LINE}`,
+                scrub: 0.4,
+              },
+            }
+          );
+        }
+      });
+    },
+    { scope: list }
+  );
+
+  return (
+    <section
+      id="how-it-works"
+      aria-labelledby="how-heading"
+      className="scroll-mt-16 border-t border-line"
+    >
+      <div className="mx-auto grid max-w-page gap-12 px-4 py-20 sm:px-6 sm:py-28 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] lg:gap-20">
+        <div className="lg:sticky lg:top-24 lg:self-start">
+          <MaskedHeading
+            id="how-heading"
+            className="font-display text-4xl font-normal tracking-[-0.01em] text-ink sm:text-5xl"
           >
-            {i < STEPS.length - 1 && (
+            Three steps to your first push
+          </MaskedHeading>
+          <p data-reveal className="mt-4 text-base text-ink-soft">
+            Start by creating an app in the dashboard. It gives you an app id, a public key for the
+            browser and a secret key for your server.
+          </p>
+          <p data-reveal className="mt-4 text-sm text-ink-soft">
+            Every option is in the{' '}
+            <Link to="/docs" className="font-semibold text-primary hover:underline">
+              SDK reference
+            </Link>
+            .
+          </p>
+        </div>
+
+        <ol ref={list} className="relative space-y-14">
+          {STEPS.map((step, i) => (
+            <li
+              key={step.title}
+              data-step
+              className="relative grid gap-4 sm:grid-cols-[2.5rem_minmax(0,1fr)] sm:gap-6"
+            >
+              {i < STEPS.length - 1 && (
+                <span
+                  aria-hidden
+                  className="absolute bottom-[-3.5rem] left-5 top-12 hidden w-px overflow-hidden bg-line sm:block"
+                >
+                  <span data-connector-fill className="absolute inset-0 origin-top bg-primary" />
+                </span>
+              )}
               <span
                 aria-hidden
-                className="absolute bottom-[-3.5rem] left-5 top-12 hidden w-px bg-line sm:block"
-              />
-            )}
-            <span
-              aria-hidden
-              className="flex h-10 w-10 items-center justify-center rounded-control border border-line-strong bg-surface text-sm font-bold tabular text-ink"
-            >
-              {i + 1}
-            </span>
-            <div className="min-w-0">
-              <h3 className="text-xl font-bold text-ink">
-                <span className="sr-only">Step {i + 1}: </span>
-                {step.title}
-              </h3>
-              <p className="mt-2 max-w-prose text-base text-ink-soft">{step.text}</p>
-              <CodeBlock samples={step.samples} className="mt-5" />
-            </div>
-          </li>
-        ))}
-      </ol>
-    </div>
-  </section>
-);
+                className="relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-control border border-line-strong bg-surface text-sm font-bold tabular text-ink"
+              >
+                {i + 1}
+                <span
+                  data-num-on
+                  className="absolute inset-0 flex items-center justify-center bg-primary text-primary-fg"
+                >
+                  {i + 1}
+                </span>
+              </span>
+              <div className="min-w-0">
+                <h3 data-reveal className="text-xl font-bold text-ink">
+                  <span className="sr-only">Step {i + 1}: </span>
+                  {step.title}
+                </h3>
+                <p data-reveal className="mt-2 max-w-prose text-base text-ink-soft">
+                  {step.text}
+                </p>
+                <div data-reveal className="mt-5">
+                  <CodeBlock samples={step.samples} />
+                </div>
+                {i === STEPS.length - 1 && (
+                  <div className="mt-4 hidden justify-end sm:flex">
+                    <HandNote arrow="up-left">that&apos;s the whole integration</HandNote>
+                  </div>
+                )}
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+};

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { RiAddLine } from '@remixicon/react';
+import { MaskedHeading } from './MaskedHeading';
 
 const FAQ: Array<{ q: string; a: React.ReactNode }> = [
   {
@@ -43,13 +44,13 @@ export const Faq: React.FC = () => (
   <section aria-labelledby="faq-heading" className="border-t border-line">
     <div className="mx-auto grid max-w-page gap-10 px-4 py-20 sm:px-6 sm:py-28 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] lg:gap-20">
       <div>
-        <h2
+        <MaskedHeading
           id="faq-heading"
           className="font-display text-4xl font-normal tracking-[-0.01em] text-ink sm:text-5xl"
         >
           Questions
-        </h2>
-        <p className="mt-4 text-base text-ink-soft">
+        </MaskedHeading>
+        <p data-reveal className="mt-4 text-base text-ink-soft">
           Something missing? Write to{' '}
           <a
             href="mailto:service@sailorlabs.in"
@@ -62,7 +63,7 @@ export const Faq: React.FC = () => (
       </div>
       <div className="divide-y divide-line border-y border-line">
         {FAQ.map((item) => (
-          <details key={item.q} className="group">
+          <details key={item.q} data-reveal className="group">
             <summary className="flex cursor-pointer list-none items-start justify-between gap-4 py-5 text-base font-semibold text-ink hover:text-primary [&::-webkit-details-marker]:hidden">
               <span>{item.q}</span>
               <RiAddLine
