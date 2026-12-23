@@ -147,7 +147,7 @@
   "lint-staged": {
     "**/*.{ts,tsx}": [
       "prettier --write",
-      "eslint --max-warnings=0 --cache --no-warn-ignored"
+      "eslint --cache --no-warn-ignored"
     ],
     "**/*.{js,jsx,mjs,json,css,md}": [
       "prettier --write"

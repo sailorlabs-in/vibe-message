@@ -20,6 +20,9 @@ export default [
       'k8s/**',
       'selfhosted/**',
       'ai_implementation_plans/**',
+      '.agents/**',
+      '.agent/**',
+      '.claude/**',
       '**/*.min.js',
     ],
   },
@@ -115,6 +118,19 @@ export default [
       ],
       '@typescript-eslint/no-floating-promises': 'off',
       '@typescript-eslint/no-misused-promises': 'off',
+    },
+  },
+  {
+    files: ['**/*.js', '**/*.jsx', '**/*.mjs'],
+    rules: {
+      '@typescript-eslint/no-unused-vars': [
+        'warn',
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrors: 'none',
+        },
+      ],
     },
   },
 ];

@@ -16,3 +16,8 @@ yarn.lock
 apps/server
 k8s
 selfhosted
+next-env.d.ts
+**/solar-icons-data.json
+.agents
+.agent
+.claude
