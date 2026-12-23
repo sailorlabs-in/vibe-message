@@ -18,6 +18,7 @@ import { ORIGINAL_DOCS_URL } from '@/constants/config';
 import { Avatar, RouteTransition } from '@/components/ui';
 import { DUR, EASE, gsap, motion } from '@/lib/gsap';
 import { usePresence } from '@/lib/presence';
+import { SignOutDialog } from '@/components/system/SignOutDialog';
 import { cn } from '@/utils/cn';
 import { Logo } from './Logo';
 import { ThemeSwitcher } from './ThemeSwitcher';
@@ -38,6 +39,7 @@ export const AppLayout: React.FC = () => {
   const { user, logout } = useAuth();
   const { isSelfHosted } = useSystem();
   const [open, setOpen] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [mounted, unmount] = usePresence(open);
   const overlay = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -183,7 +185,10 @@ export const AppLayout: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={logout}
+              onClick={() => {
+                setOpen(false);
+                setConfirmSignOut(true);
+              }}
               aria-label="Sign out"
               title="Sign out"
               className="inline-flex h-8 w-8 items-center justify-center rounded-control text-rail-muted hover:bg-rail-hover hover:text-rail-fg"
@@ -253,6 +258,12 @@ export const AppLayout: React.FC = () => {
           </div>
         </div>
       )}
+
+      <SignOutDialog
+        open={confirmSignOut}
+        onClose={() => setConfirmSignOut(false)}
+        onConfirm={logout}
+      />
 
       <main id="main" className="lg:pl-64">
         <div className="mx-auto w-full max-w-page px-4 pb-16 pt-8 sm:px-6 lg:px-10 lg:pt-12">

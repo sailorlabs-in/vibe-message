@@ -10,6 +10,7 @@ import { getApiErrorMessage, isCancelledError, useResendVerificationMutation } f
 import { AuthHeader } from '@/features/auth/components/AuthHeader';
 import { SuccessMark } from '@/features/auth/components/SuccessMark';
 import { useAuthEntrance } from '@/features/auth/hooks/useAuthMotion';
+import { SignOutDialog } from '@/components/system/SignOutDialog';
 
 const RESENT_COOLDOWN_MS = 5000;
 
@@ -26,6 +27,7 @@ export const Pending: React.FC = () => {
 
   const [resendVerification, { isLoading: resending }] = useResendVerificationMutation();
   const [resent, setResent] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const resentTimer = useRef<number>();
 
   const isApproved = !!user && (user.status === 'APPROVED' || user.role === 'SUPER_ADMIN');
@@ -64,9 +66,21 @@ export const Pending: React.FC = () => {
   };
 
   const signOutButton = (variant: 'secondary' | 'ghost', label = 'Sign out') => (
-    <Button variant={variant} size="lg" icon={<RiLogoutBoxRLine size={18} />} onClick={signOut}>
-      {label}
-    </Button>
+    <>
+      <Button
+        variant={variant}
+        size="lg"
+        icon={<RiLogoutBoxRLine size={18} />}
+        onClick={() => setConfirmSignOut(true)}
+      >
+        {label}
+      </Button>
+      <SignOutDialog
+        open={confirmSignOut}
+        onClose={() => setConfirmSignOut(false)}
+        onConfirm={signOut}
+      />
+    </>
   );
 
   if (view === 'banned') {
