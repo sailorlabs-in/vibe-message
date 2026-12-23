@@ -8,13 +8,17 @@ import { MobileContents } from './MobileContents';
 import { OnThisPage } from './OnThisPage';
 import { CronJobs, Limits, Members } from './sections/Account';
 import { ClientSdk } from './sections/ClientSdk';
+import { Configuration } from './sections/Configuration';
+import { Dashboard } from './sections/Dashboard';
 import { Delivery } from './sections/Delivery';
+import { Encryption } from './sections/Encryption';
 import { Errors } from './sections/Errors';
 import { Frameworks } from './sections/Frameworks';
 import { Introduction } from './sections/Introduction';
 import { Payload } from './sections/Payload';
 import { QuickStart } from './sections/QuickStart';
 import { RestApi } from './sections/RestApi';
+import { SdkPackage } from './sections/SdkPackage';
 import { Drip, Scheduling } from './sections/Scheduling';
 import { SelfHosting } from './sections/SelfHosting';
 import { ServerSdk } from './sections/ServerSdk';
@@ -54,7 +58,7 @@ export const Docs: React.FC = () => {
   return (
     <DocsContext.Provider value={nav}>
       <div className="mx-auto max-w-page px-4 pb-10 pt-12 sm:px-6 sm:pt-16">
-        <h1 className="text-3xl font-extrabold text-ink sm:text-4xl">Documentation</h1>
+        <h1 className="font-display text-4xl font-normal text-ink sm:text-5xl">Documentation</h1>
         <p className="mt-3 max-w-prose text-base text-ink-soft sm:text-lg">
           How to send web push with Vibe Message: the SDK for your site and your server, the service
           worker, the REST API, and running the platform yourself.
@@ -82,6 +86,7 @@ export const Docs: React.FC = () => {
         <div ref={content} className="min-w-0 max-w-prose pb-28 pt-8 lg:pt-2">
           <Introduction />
           <QuickStart />
+          <SdkPackage />
           <ServiceWorker />
           <ClientSdk />
           <ServerSdk />
@@ -90,10 +95,13 @@ export const Docs: React.FC = () => {
           <Delivery />
           <Scheduling />
           <Drip />
+          <Encryption />
+          <Dashboard />
           <Members />
           <CronJobs />
           <Limits />
           <SelfHosting />
+          <Configuration />
           <RestApi />
           <Errors />
           <Troubleshooting />

@@ -5,20 +5,52 @@ import {
   DocHeading,
   DocLink,
   DocSection,
+  M,
   OptionTable,
   Prose,
+  SimpleTable,
 } from '@/features/docs/components/DocBlocks';
 import { CLOUD_API } from '@/features/docs/docsNav';
 
-const mono = 'font-mono text-xs';
+const SIGNATURES = `function initServerClient(options: ServerInitOptions): NotificationServerClient;
+
+interface ServerInitOptions {
+  appId: string;
+  secretKey: string;
+  baseUrl?: string; // default '${CLOUD_API}'
+}
+
+interface NotificationData {
+  title?: string;        // required by the API unless the push is silent
+  body?: string;
+  icon?: string;
+  click_action?: string;
+  data?: Record<string, any> | string;
+}
+
+class NotificationServerClient {
+  constructor(options: ServerInitOptions);
+
+  notification(options: {
+    notificationData: NotificationData;
+    externalUsers?: string[];
+    scheduledAt?: string | Date;
+  }): Promise<any>; // resolves with the response's data object
+
+  silentNotification(options: {
+    data: Record<string, any>;
+    externalUsers?: string[];
+    scheduledAt?: string | Date;
+  }): Promise<any>;
+}`;
 
 export const ServerSdk: React.FC = () => (
   <DocSection id="server-sdk">
     <Prose>
       <p>
-        The Node.js half of <code>vibe-message</code>. It encrypts each request with your secret key
-        and posts it to the API. It uses the global <code>fetch</code>, so it needs Node.js 18 or
-        later (or any runtime with <code>fetch</code>).
+        The Node.js half of <code>vibe-message</code>. Each call encrypts the request with your
+        secret key and posts it to <code>POST /push/send</code>. It keeps no connection open and
+        holds no state besides its three options, so create one instance at startup and share it.
       </p>
     </Prose>
 
@@ -33,7 +65,7 @@ export const ServerSdk: React.FC = () => (
 export const vibe = initServerClient({
   appId: process.env.VIBE_APP_ID!,
   secretKey: process.env.VIBE_SECRET_KEY!,
-  // baseUrl: 'https://push.example.com/api', // only for self-hosted installs
+  // baseUrl: 'https://push.example.com/api', // self-hosted installs only
 });`,
         },
         {
@@ -52,42 +84,51 @@ module.exports = { vibe };`,
     />
     <OptionTable
       caption="initServerClient options"
+      showDefault
       rows={[
         { name: 'appId', type: 'string', required: true, children: 'Your app’s App ID.' },
         {
           name: 'secretKey',
           type: 'string',
           required: true,
-          children: 'Your app’s secret key. Read it from an environment variable.',
+          children:
+            'Your app’s secret key. Read it from an environment variable or a secret manager. It never leaves your server: it is only used as the encryption key.',
         },
         {
           name: 'baseUrl',
           type: 'string',
+          def: CLOUD_API,
           children: (
             <>
-              API root, including <code className={mono}>/api</code>. Defaults to{' '}
-              <code className={mono}>{CLOUD_API}</code>.
+              API root including <M>/api</M>, without a trailing slash.
             </>
           ),
         },
       ]}
     />
+    <Prose>
+      <p>
+        The SDK needs a global <code>fetch</code> (Node.js 18+). It doesn’t validate options up
+        front: a wrong key only shows up as an error on the first send.
+      </p>
+    </Prose>
 
     <DocHeading id="server-send" />
     <CodeBlock
       samples={{
         label: 'send.ts',
         language: 'ts',
-        code: `await vibe.notification({
+        code: `const result = await vibe.notification({
   notificationData: {
     title: 'New comment on your post',
     body: 'Priya: "This is exactly what I needed, thanks!"',
-    icon: 'https://example.com/icons/comment.png',
+    icon: 'https://example.com/icons/comment-192.png',
     click_action: 'https://example.com/posts/381#comments',
     data: { postId: 381, commentId: 9921 },
   },
   externalUsers: ['user_123'],
-});`,
+});
+// result: { notificationId: 4821, sent: 0, failed: 0, message: '...' }`,
       }}
     />
     <div className="max-w-sm space-y-2">
@@ -100,25 +141,64 @@ module.exports = { vibe };`,
       />
       <Caption>The same notification as the reader sees it. Clicking it opens the post.</Caption>
     </div>
-    <Prose>
-      <p>
-        <code>title</code> is required. Every field is described in{' '}
-        <DocLink to="payload">notification payload</DocLink>.
-      </p>
-    </Prose>
+    <OptionTable
+      caption="notification options"
+      rows={[
+        {
+          name: 'notificationData',
+          type: 'NotificationData',
+          required: true,
+          children: (
+            <>
+              The visible notification. <M>title</M> is optional in the type but required by the
+              API. Every field is described in <DocLink to="payload-fields">payload fields</DocLink>
+              .
+            </>
+          ),
+        },
+        {
+          name: 'externalUsers',
+          type: 'string[]',
+          children: (
+            <>
+              User ids to send to. Omit, or pass <M>[]</M>, to send to every active device of the
+              app. See <DocLink to="server-targeting">choosing recipients</DocLink>.
+            </>
+          ),
+        },
+        {
+          name: 'scheduledAt',
+          type: 'string | Date',
+          children: (
+            <>
+              Send later. See <DocLink to="server-schedule">scheduledAt</DocLink>.
+            </>
+          ),
+        },
+      ]}
+    />
 
     <DocHeading id="server-targeting" />
     <Prose>
-      <p>
-        <code>externalUsers</code> is a list of the user ids you passed to{' '}
-        <code>registerDevice</code>. The notification goes to every active device of each of those
-        users, so a person signed in on a laptop and a phone gets it on both. Ids with no active
-        device are skipped without an error.
-      </p>
-      <p>
-        Leave <code>externalUsers</code> out (or pass an empty array) to send to every active device
-        of the app.
-      </p>
+      <ul>
+        <li>
+          Each id in <code>externalUsers</code> matches every <strong>active</strong> device
+          registered with exactly that string, so one person on a laptop and a phone gets it on
+          both. Ids are case-sensitive.
+        </li>
+        <li>
+          Ids with no active device are skipped silently: no error, and no log line in history.
+          Repeating an id in the list does not send twice.
+        </li>
+        <li>
+          Without <code>externalUsers</code> the notification goes to every device that is active
+          when the worker delivers it, not when you called the API.
+        </li>
+        <li>
+          The request body is limited to about 100 KB, which fits a few thousand ids. Split larger
+          audiences into several calls, or leave the list out to reach everyone.
+        </li>
+      </ul>
     </Prose>
     <CodeBlock
       samples={[
@@ -140,14 +220,26 @@ module.exports = { vibe };`,
   },
 });`,
         },
+        {
+          label: 'Batches',
+          language: 'ts',
+          code: `const ids: string[] = await db.users.allIdsWithPushEnabled();
+for (let i = 0; i < ids.length; i += 1000) {
+  await vibe.notification({
+    notificationData: { title: 'Spring sale starts now' },
+    externalUsers: ids.slice(i, i + 1000),
+  });
+}`,
+        },
       ]}
     />
 
     <DocHeading id="server-silent" />
     <Prose>
       <p>
-        A silent notification carries data only. Nothing is shown; open tabs of your site receive it
-        in <code>onSilentMessage</code>. Use it to tell a page to refresh.
+        <code>silentNotification</code> sends <code>{'{ data, silent: true }'}</code> with no title.
+        Nothing is shown; every open tab of your site receives <code>data</code> in{' '}
+        <code>onSilentMessage</code>. Use it to tell a page to refresh.
       </p>
     </Prose>
     <CodeBlock
@@ -160,19 +252,32 @@ module.exports = { vibe };`,
 });`,
       }}
     />
-    <Callout tone="signal" title="Only open tabs receive silent pushes">
-      If none of your tabs is open, the data is dropped. Some browsers (Chrome in particular) expect
-      every push to show something and may display their own generic notice when a push shows
-      nothing, so don’t send silent pushes at a high rate to users who are away.
+    <OptionTable
+      caption="silentNotification options"
+      rows={[
+        {
+          name: 'data',
+          type: 'Record<string, any>',
+          required: true,
+          children: 'Your values. Keep it small (see size limits).',
+        },
+        { name: 'externalUsers', type: 'string[]', children: 'Same as notification().' },
+        { name: 'scheduledAt', type: 'string | Date', children: 'Same as notification().' },
+      ]}
+    />
+    <Callout tone="signal" title="Silent pushes only reach open tabs">
+      If no tab of your site is open, the data is dropped, yet the device is still logged as{' '}
+      <M>DELIVERED</M>. Browsers also expect pushes to show something: Chrome may display its own
+      “site updated in the background” notice, and Safari and Firefox can stop delivering to a site
+      that sends many invisible pushes. Use silent pushes for people who are active.
     </Callout>
 
     <DocHeading id="server-schedule" />
     <Prose>
       <p>
-        Pass <code>scheduledAt</code> as a <code>Date</code> or an ISO 8601 string to send later.
-        Both <code>notification</code> and <code>silentNotification</code> accept it. Include a time
-        zone in strings (<code>Z</code> or an offset), otherwise the server reads the time in its
-        own zone.
+        <code>scheduledAt</code> accepts a <code>Date</code> (serialised as an ISO 8601 UTC string)
+        or any string <code>new Date()</code> can parse. Include a zone in strings (<code>Z</code>{' '}
+        or <code>+05:30</code>); without one, the server reads the time in its own zone.
       </p>
     </Prose>
     <CodeBlock
@@ -196,93 +301,105 @@ module.exports = { vibe };`,
         },
       ]}
     />
-    <Prose>
-      <p>
-        See <DocLink to="scheduling">scheduled notifications</DocLink> for how precise the timing is
-        and how to cancel one.
-      </p>
-    </Prose>
+    <Callout tone="bad" title="Keep scheduledAt within the next 24 hours">
+      Notifications scheduled further ahead, or in the past, are currently stored but never
+      delivered. Details in <DocLink to="scheduling-issue">the known issue</DocLink>.
+    </Callout>
 
     <DocHeading id="server-response" />
     <Prose>
       <p>
-        Both methods resolve as soon as the notification is stored and queued, with the{' '}
-        <code>data</code> part of the API response:
+        Both methods resolve as soon as the notification is stored, with the <code>data</code> part
+        of the API response:
       </p>
     </Prose>
+    <SimpleTable
+      caption="Resolved value"
+      headers={['Field', 'Value']}
+      codeColumn={0}
+      rows={[
+        ['notificationId', 'Id of the notification in your history.'],
+        ['sent', 'Always 0: delivery happens afterwards, in the worker.'],
+        ['failed', 'Always 0, for the same reason.'],
+        [
+          'message',
+          <>
+            <M>Notification queued for delivery in background</M> for immediate sends and for
+            schedules within 24 hours; <M>Notification sent to 0 device(s), 0 failed</M> for any
+            other schedule.
+          </>,
+        ],
+      ]}
+    />
+    <Prose>
+      <p>
+        Per-device results appear in the app’s History tab within seconds (see{' '}
+        <DocLink to="delivery">delivery and tracking</DocLink>).
+      </p>
+    </Prose>
+
+    <DocHeading id="server-errors" />
+    <Prose>
+      <p>
+        When the response isn’t a 2xx with <code>success: true</code>, the promise rejects with an{' '}
+        <code>Error</code> whose message is the API’s <code>message</code> (or{' '}
+        <code>Failed to send notification via Vibe Message Server</code> if there is none). A
+        response that isn’t JSON, such as a proxy’s HTML error page, rejects with a{' '}
+        <code>SyntaxError</code>, and network failures reject with <code>fetch</code>’s own error.
+      </p>
+    </Prose>
+    <SimpleTable
+      caption="Common server SDK errors"
+      headers={['Message', 'Cause and fix']}
+      rows={[
+        [
+          'Invalid payload encryption',
+          'The secret key doesn’t belong to this App ID, or it was rotated. Copy it again from the dashboard.',
+        ],
+        [
+          'App not found',
+          'Unknown App ID, or the app is switched off (inactive apps answer the same way).',
+        ],
+        ['notification.title is required', 'notificationData has no title.'],
+        ['Too many requests. Please slow down.', 'Rate limit (100 per minute by default).'],
+        [
+          'Internal server error',
+          'Server fault. Retry later; the error’s correlation id is in the x-request-id header if you call the REST API directly.',
+        ],
+      ]}
+    />
     <CodeBlock
       samples={{
-        label: 'Resolved value',
-        language: 'json',
-        code: `{
-  "notificationId": 4821,
-  "sent": 0,
-  "failed": 0,
-  "message": "Notification queued for delivery in background"
+        label: 'handle-errors.ts',
+        language: 'ts',
+        code: `async function notify(userId: string, title: string) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return await vibe.notification({
+        notificationData: { title },
+        externalUsers: [userId],
+      });
+    } catch (err) {
+      const message = (err as Error).message;
+      const retryable = /Too many requests|Internal server error|fetch failed/.test(message);
+      if (!retryable || attempt === 3) {
+        logger.warn({ err, userId }, 'push not sent'); // don't fail the caller
+        return null;
+      }
+      await new Promise((r) => setTimeout(r, attempt * 2000));
+    }
+  }
 }`,
       }}
     />
     <Prose>
       <p>
-        Delivery happens afterwards, so <code>sent</code> and <code>failed</code> are always{' '}
-        <code>0</code> here. Per-device results appear in the app’s History tab.
-      </p>
-      <p>
-        On a failure the promise rejects with an <code>Error</code> whose message is the API’s
-        message, for example <code>Invalid payload encryption</code> (wrong secret key) or{' '}
-        <code>app is not activated</code>. See <DocLink to="errors">errors</DocLink>.
+        The SDK doesn’t retry, and sending is not idempotent: retrying after a timeout can create a
+        second notification if the first request did reach the server.
       </p>
     </Prose>
-    <CodeBlock
-      samples={{
-        label: 'handle-errors.ts',
-        language: 'ts',
-        code: `try {
-  const { notificationId } = await vibe.notification({
-    notificationData: { title: 'Payment received' },
-    externalUsers: [order.userId],
-  });
-  logger.info({ notificationId }, 'push queued');
-} catch (err) {
-  // Don't fail the request that triggered the push
-  logger.warn({ err }, 'push not sent');
-}`,
-      }}
-    />
 
     <DocHeading id="server-reference" />
-    <OptionTable
-      label="Method"
-      caption="Server SDK methods"
-      rows={[
-        {
-          name: 'initServerClient(options)',
-          type: 'NotificationServerClient',
-          children: 'Creates a server client. Options: appId, secretKey, baseUrl.',
-        },
-        {
-          name: 'notification(options)',
-          type: 'Promise<data>',
-          children: (
-            <>
-              Sends a visible notification. Options: <code className={mono}>notificationData</code>{' '}
-              (required), <code className={mono}>externalUsers</code>,{' '}
-              <code className={mono}>scheduledAt</code>.
-            </>
-          ),
-        },
-        {
-          name: 'silentNotification(options)',
-          type: 'Promise<data>',
-          children: (
-            <>
-              Sends data without a visible notification. Options: <code className={mono}>data</code>{' '}
-              (required), <code className={mono}>externalUsers</code>,{' '}
-              <code className={mono}>scheduledAt</code>.
-            </>
-          ),
-        },
-      ]}
-    />
+    <CodeBlock samples={{ label: 'Type signatures', language: 'ts', code: SIGNATURES }} />
   </DocSection>
 );

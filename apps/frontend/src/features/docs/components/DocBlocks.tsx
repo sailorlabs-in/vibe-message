@@ -96,10 +96,17 @@ export const Endpoint: React.FC<{ method: 'GET' | 'POST'; path: string }> = ({ m
   </p>
 );
 
+/** Inline code inside tables, captions and callouts (outside `<Prose>`). */
+export const M: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <code className="font-mono text-xs text-ink">{children}</code>
+);
+
 export interface OptionRow {
   name: string;
   type?: string;
   required?: boolean;
+  /** Default value, shown when the table has `showDefault`. */
+  def?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -112,13 +119,16 @@ export const OptionTable: React.FC<{
   hideType?: boolean;
   /** First-column values are labels, not code (renders them in the UI font). */
   plainNames?: boolean;
+  /** Adds a "Default" column. */
+  showDefault?: boolean;
   caption?: string;
-}> = ({ rows, label = 'Option', hideType, plainNames, caption }) => (
+}> = ({ rows, label = 'Option', hideType, plainNames, showDefault, caption }) => (
   <Table framed aria-label={caption}>
     <THead>
       <TR>
         <TH>{label}</TH>
         {!hideType && <TH>Type</TH>}
+        {showDefault && <TH>Default</TH>}
         <TH>Description</TH>
       </TR>
     </THead>
@@ -140,6 +150,17 @@ export const OptionTable: React.FC<{
               <code className="whitespace-nowrap font-mono text-xs text-ink-soft">{row.type}</code>
             </TD>
           )}
+          {showDefault && (
+            <TD className="align-top">
+              {row.def === undefined || row.def === '' ? (
+                <span className="text-xs text-ink-muted">none</span>
+              ) : typeof row.def === 'string' ? (
+                <code className="break-all font-mono text-xs text-ink-soft">{row.def}</code>
+              ) : (
+                <span className="text-xs text-ink-soft">{row.def}</span>
+              )}
+            </TD>
+          )}
           <TD className="min-w-[14rem] align-top text-sm text-ink-soft">{row.children}</TD>
         </TR>
       ))}
@@ -150,4 +171,42 @@ export const OptionTable: React.FC<{
 /** Small caption under a code block or card. */
 export const Caption: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <p className="text-xs text-ink-muted">{children}</p>
+);
+
+/** Plain table for small matrices: string headers, cell nodes. */
+export const SimpleTable: React.FC<{
+  headers: string[];
+  rows: React.ReactNode[][];
+  caption: string;
+  /** Index of a column to render in the mono font. */
+  codeColumn?: number;
+}> = ({ headers, rows, caption, codeColumn }) => (
+  <Table framed aria-label={caption}>
+    <THead>
+      <TR>
+        {headers.map((h) => (
+          <TH key={h}>{h}</TH>
+        ))}
+      </TR>
+    </THead>
+    <TBody>
+      {rows.map((row, i) => (
+        <TR key={i}>
+          {row.map((cell, j) => (
+            <TD
+              key={j}
+              className={cn(
+                'align-top text-sm',
+                j === 0 ? 'font-semibold text-ink' : 'text-ink-soft',
+                j === codeColumn && 'whitespace-nowrap font-mono text-xs',
+                j === row.length - 1 && 'min-w-[12rem]'
+              )}
+            >
+              {cell}
+            </TD>
+          ))}
+        </TR>
+      ))}
+    </TBody>
+  </Table>
 );

@@ -1,9 +1,16 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Callout, CodeBlock } from '@/components/ui';
-import { DocHeading, DocSection, OptionTable, Prose } from '@/features/docs/components/DocBlocks';
+import {
+  DocHeading,
+  DocLink,
+  DocSection,
+  M,
+  OptionTable,
+  Prose,
+  SimpleTable,
+} from '@/features/docs/components/DocBlocks';
 
-const mono = 'font-mono text-xs';
 const REPO = 'https://github.com/sailorlabs-in/vibe-message';
 
 const ENV_SAMPLE = `# Gateway port inside the container (published on host port 5001)
@@ -13,21 +20,21 @@ PORT=5000
 ENTERPRISE_KEY=vibe_ent_your_licence_key
 VIBE_MAIN_SERVER_URL=https://vibemessage.sailorlabs.in/api
 
-# Secrets: replace both defaults before the first boot
-JWT_SECRET=a-long-random-string
-VIBE_SYSTEM_KEY=another-long-random-string
+# Secrets: the compose file has public defaults, replace them before the first start
+JWT_SECRET=a-long-random-string            # openssl rand -hex 32
+VIBE_SYSTEM_KEY=another-long-random-string # openssl rand -hex 32, never change it later
 
-# First super admin, created on first boot
+# First super admin, created on first start
 SUPER_ADMIN_EMAIL=admin@example.com
 SUPER_ADMIN_PASSWORD=choose-a-strong-password
 SUPER_ADMIN_NAME=Super Admin
 
-# VAPID keys (optional, recommended): npx web-push generate-vapid-keys
+# VAPID keys (recommended): npx web-push generate-vapid-keys
 VAPID_PUBLIC_KEY=
 VAPID_PRIVATE_KEY=
 VAPID_SUBJECT=mailto:admin@example.com
 
-# SMTP (optional; can also be set in the console under Profile > System)
+# SMTP (optional; can also be set in the console under Profile, System)
 # SMTP_HOST=smtp.example.com
 # SMTP_PORT=587
 # SMTP_SECURE=false
@@ -35,49 +42,107 @@ VAPID_SUBJECT=mailto:admin@example.com
 # SMTP_PASS=
 # SMTP_FROM=push@example.com`;
 
+const NGINX = `server {
+  listen 443 ssl http2;
+  server_name push.example.com;
+
+  ssl_certificate     /etc/letsencrypt/live/push.example.com/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/push.example.com/privkey.pem;
+
+  client_max_body_size 1m;
+
+  location / {
+    proxy_pass http://127.0.0.1:5001;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+}`;
+
+const CADDY = `push.example.com {
+  reverse_proxy 127.0.0.1:5001
+}`;
+
+const BACKUP = `# Database: a consistent dump while everything keeps running
+docker exec vibe-postgres-selfhosted \\
+  pg_dump -U postgres -d vibe_message -Fc > vibe-$(date +%F).dump
+
+# Restore into an empty database (stop the gateway and worker first)
+docker compose stop vibe-message-selfhosted vibe-message-selfhosted-worker
+docker exec -i vibe-postgres-selfhosted \\
+  pg_restore -U postgres -d vibe_message --clean --if-exists < vibe-2026-03-01.dump
+docker compose start vibe-message-selfhosted vibe-message-selfhosted-worker
+
+# Redis snapshot (queues, delayed scheduled pushes, generated VAPID keys)
+docker exec vibe-redis-selfhosted redis-cli SAVE
+docker cp vibe-redis-selfhosted:/data/dump.rdb ./redis-$(date +%F).rdb`;
+
 export const SelfHosting: React.FC = () => (
   <DocSection id="self-hosting">
     <Prose>
       <p>
         Run the whole platform on your own servers with Docker Compose: no shared limits, and your
         devices and notifications never leave your infrastructure. You need Docker with the Compose
-        plugin and an enterprise licence key, which you request from the Enterprise tab of your{' '}
-        <Link to="/profile">profile</Link> on the hosted service.
+        plugin, a host that can reach the hosted service once at start-up, and an enterprise licence
+        key, which you request from the Enterprise tab of your <Link to="/profile">profile</Link> on
+        the hosted service.
       </p>
     </Prose>
 
     <DocHeading id="sh-what-runs" />
     <OptionTable
-      label="Container"
+      label="Service"
       hideType
-      caption="Self-hosted containers"
+      caption="Self-hosted services"
       rows={[
         {
           name: 'vibe-message-selfhosted',
           children:
-            'The gateway: the API under /api, Swagger at /docs, and the web console. Runs database migrations on boot.',
+            'The gateway: the API under /api, Swagger at /docs and the web console at /. Runs database migrations and creates the super admin on start. Host port 5001.',
         },
         {
           name: 'vibe-message-selfhosted-worker',
           children:
-            'Delivers notifications, runs scheduled pushes, drip campaigns, cron jobs and the nightly cleanup, and sends email. Without it nothing is delivered.',
+            'Delivers notifications, runs scheduled pushes, drip campaigns, cron jobs and the nightly clean-up, and sends email. Without it nothing is delivered. Health check on its port 3201.',
         },
-        { name: 'postgres-selfhosted', children: 'PostgreSQL 16 (host port 5433).' },
-        { name: 'redis-selfhosted', children: 'Redis 7 for queues and cache (host port 6380).' },
+        {
+          name: 'postgres-selfhosted',
+          children: 'PostgreSQL 16, database vibe_message, data in a named volume. Host port 5433.',
+        },
+        {
+          name: 'redis-selfhosted',
+          children: 'Redis 7 for queues, cache, rate limits and tokens. Host port 6380.',
+        },
       ]}
     />
     <Prose>
-      <p>A self-hosted install differs from the hosted service in a few ways:</p>
-      <ul>
-        <li>sign-ups are approved at once, with no app or cron job limits;</li>
-        <li>
-          email verification and password reset stay hidden until SMTP is configured, in{' '}
-          <code>.env</code> or in the console;
-        </li>
-        <li>the API accepts requests from any origin (CORS);</li>
-        <li>the licensing endpoints are switched off.</li>
-      </ul>
+      <p>
+        Gateway and worker scale independently: run more worker containers for more delivery
+        throughput, all pointing at the same database and Redis.
+      </p>
     </Prose>
+
+    <DocHeading id="sh-differences" />
+    <SimpleTable
+      caption="Self-hosted compared with the hosted service"
+      headers={['Area', 'Self-hosted behaviour']}
+      rows={[
+        [
+          'Sign-ups',
+          'Approved at once, without email verification, with no app or cron-job limits.',
+        ],
+        ['CORS', 'Every route accepts any origin.'],
+        [
+          'API prefix',
+          <>
+            Always <M>/api</M>, so the SDK <M>baseUrl</M> is <M>https://your-host/api</M>.
+          </>,
+        ],
+        ['Web console', 'Served by the gateway from the same address.'],
+        ['Licensing', 'The licence routes answer 403 and are hidden from Swagger.'],
+        ['Docs page', 'The console links to the hosted documentation.'],
+      ]}
+    />
 
     <DocHeading id="sh-env" />
     <Prose>
@@ -99,37 +164,72 @@ cp .env.sample .env`,
       }}
     />
     <CodeBlock samples={{ label: '.env', language: 'bash', code: ENV_SAMPLE }} />
-    <Callout tone="bad" title="Set VIBE_SYSTEM_KEY once">
-      Stored notifications are encrypted with <code className={mono}>VIBE_SYSTEM_KEY</code>, and the
-      gateway and worker must share it. Changing it later makes existing history unreadable.
+    <Callout tone="bad" title="Replace the default secrets">
+      The compose file falls back to public example values for <M>JWT_SECRET</M>,{' '}
+      <M>VIBE_SYSTEM_KEY</M>, the database password and the super admin password. Set your own
+      before the first start. <M>VIBE_SYSTEM_KEY</M> cannot be changed later without losing stored
+      notifications.
     </Callout>
-    <Prose>
-      <p>
-        Without VAPID keys, the first container to start generates a pair and keeps it in Redis.
-        That works, but if Redis is ever wiped every browser has to register again. Set them
-        explicitly for production.
-      </p>
-    </Prose>
+    <Callout title="Only listed keys reach the containers">
+      The compose file passes an explicit list of variables to both containers. Keys such as{' '}
+      <M>FRONTEND_URL</M>, <M>LOG_LEVEL</M>, <M>THROTTLE_LIMIT</M> or <M>PUSH_WORKER_CONCURRENCY</M>{' '}
+      do nothing in <M>.env</M> until you add them to the <M>x-backend-env</M> block. Add{' '}
+      <M>FRONTEND_URL</M> (your public console address) at least: without it, password reset emails
+      contain a broken link. See the <DocLink to="configuration">configuration reference</DocLink>.
+    </Callout>
 
     <DocHeading id="sh-start" />
-    <CodeBlock samples={{ label: 'Terminal', language: 'bash', code: 'docker compose up -d' }} />
+    <CodeBlock
+      samples={{
+        label: 'Terminal',
+        language: 'bash',
+        code: `docker compose up -d
+docker compose logs -f vibe-message-selfhosted   # watch the licence check and migrations`,
+      }}
+    />
     <OptionTable
       label="Address"
       hideType
       caption="Self-hosted addresses"
       rows={[
         { name: 'http://localhost:5001', children: 'Web console. Sign in as the super admin.' },
+        { name: 'http://localhost:5001/api', children: 'API. Use it as the SDK baseUrl.' },
         {
-          name: 'http://localhost:5001/api',
-          children: 'API. Use it as the SDK baseUrl.',
+          name: 'http://localhost:5001/api/health',
+          children: 'Health of the database, Redis and queues.',
         },
-        { name: 'http://localhost:5001/docs', children: 'Swagger (basic auth).' },
+        { name: 'http://localhost:5001/docs', children: 'Swagger, behind basic auth.' },
       ]}
     />
     <Prose>
       <p>
-        Put a reverse proxy with HTTPS in front of port 5001 for anything beyond local testing.
-        Browsers only allow service workers and push on HTTPS pages (and on <code>localhost</code>).
+        On first start the gateway creates the schema, the super admin and the built-in
+        notifications app; the worker starts once the gateway is up. A healthy gateway logs{' '}
+        <code>Enterprise License verified successfully</code> followed by the address it listens on.
+      </p>
+    </Prose>
+
+    <DocHeading id="sh-proxy" />
+    <Prose>
+      <p>
+        Browsers only allow service workers and push on HTTPS pages (and on <code>localhost</code>),
+        and your sites will call the API from HTTPS pages, so put a reverse proxy with a certificate
+        in front of port 5001. Forward the whole host, keep the path as it is, and pass{' '}
+        <code>X-Forwarded-For</code>: the gateway trusts exactly one proxy hop when it reads the
+        client address for rate limiting.
+      </p>
+    </Prose>
+    <CodeBlock
+      samples={[
+        { label: 'nginx', language: 'nginx', code: NGINX },
+        { label: 'Caddy', language: 'text', code: CADDY },
+      ]}
+    />
+    <Prose>
+      <p>
+        With more than one proxy in front (for example a CDN and nginx), the address the gateway
+        sees is the inner proxy&apos;s, and all clients share one rate limit. Raise{' '}
+        <code>THROTTLE_LIMIT</code> or make the outer proxy pass the real address.
       </p>
     </Prose>
 
@@ -148,7 +248,7 @@ cp .env.sample .env`,
           code: `DATABASE_URL=postgresql://user:password@db.example.com:5432/vibe_message
 REDIS_HOST=redis.example.com
 REDIS_PORT=6379
-# or REDIS_URL=redis://user:password@redis.example.com:6379/0
+# or REDIS_URL=redis://user:password@redis.example.com:6379/0 (rediss:// for TLS)
 # REDIS_PASSWORD=
 # REDIS_TLS=true`,
         },
@@ -160,7 +260,16 @@ REDIS_PORT=6379
       ]}
     />
     <Prose>
-      <p>The schema is created by migrations on the first boot; no manual setup is needed.</p>
+      <ul>
+        <li>
+          The schema is created by migrations on the first start. A database created by a version
+          from before migrations is detected and left as it is.
+        </li>
+        <li>
+          Redis must keep keys without an expiry (<code>maxmemory-policy noeviction</code>); BullMQ
+          loses jobs on an evicting Redis.
+        </li>
+      </ul>
     </Prose>
 
     <DocHeading id="sh-connect" />
@@ -177,7 +286,7 @@ REDIS_PORT=6379
           language: 'ts',
           code: `const client = initNotificationClient({
   appId: 'app_your_app_id',
-  publicKey: 'your-public-key',
+  publicKey: 'sk_your_public_key',
   baseUrl: 'https://push.example.com/api',
 });`,
         },
@@ -194,8 +303,10 @@ REDIS_PORT=6379
     />
     <Prose>
       <p>
-        The service worker picks up the same <code>baseUrl</code> automatically when{' '}
-        <code>registerDevice</code> registers it.
+        <code>registerDevice</code> passes the same <code>baseUrl</code> to the service worker in
+        its script URL, so delivery receipts go to your server too. A service worker registered
+        without it (for example by your own code) reports to <code>http://localhost:3000/api</code>;
+        see <DocLink to="faq-self-hosted-url">receipts go to the wrong server</DocLink>.
       </p>
     </Prose>
 
@@ -207,19 +318,76 @@ REDIS_PORT=6379
           It reads <code>ENTERPRISE_KEY</code>. If it is missing, the container exits.
         </li>
         <li>
-          It calls <code>GET {'{VIBE_MAIN_SERVER_URL}'}/user/verify-license</code> on the hosted
-          service.
+          It calls <code>GET {'{VIBE_MAIN_SERVER_URL}'}/user/verify-license?licenseKey=…</code> on
+          the hosted service.
         </li>
         <li>
-          If the key is valid and its owner’s account is approved, it starts. If the key is invalid,
-          revoked or rotated, the owner is banned, or the hosted service can’t be reached, it exits
-          with code 1.
+          If the key is valid and its owner&apos;s account is approved, it logs the owner&apos;s
+          name and starts. If the key is unknown, revoked or replaced, the owner is not approved, or
+          the hosted service cannot be reached, it exits with code 1 and Docker restarts it.
         </li>
       </ol>
       <p>
-        Rotating your licence key on the hosted service stops the old one at the next restart.
-        Update <code>ENTERPRISE_KEY</code> and run <code>docker compose up -d</code> again.
+        The check only runs at start-up, and only in the gateway: a running install keeps working if
+        the hosted service is down, and a revoked key takes effect at the next restart. Replacing
+        your key on the hosted service (Profile, Enterprise) stops the old one at the next restart,
+        so update <code>ENTERPRISE_KEY</code> and run <code>docker compose up -d</code> again.
       </p>
     </Prose>
+
+    <DocHeading id="sh-upgrade" />
+    <CodeBlock
+      samples={{
+        label: 'Terminal',
+        language: 'bash',
+        code: `cd vibe-message/selfhosted
+git pull                    # newer compose file, if any
+docker compose pull         # newest images
+docker compose up -d        # recreates changed containers`,
+      }}
+    />
+    <Prose>
+      <ul>
+        <li>Back up the database first (below).</li>
+        <li>
+          Migrations run automatically when the new gateway starts; the worker waits for it.
+          Downgrading is not supported once a newer migration has run.
+        </li>
+        <li>
+          Jobs waiting in Redis survive the restart, so queued and scheduled notifications are not
+          lost.
+        </li>
+        <li>
+          Registered devices keep working as long as the VAPID keys stay the same. Set them
+          explicitly instead of relying on the generated pair in Redis.
+        </li>
+      </ul>
+    </Prose>
+
+    <DocHeading id="sh-backup" />
+    <CodeBlock maxHeight={480} samples={{ label: 'Terminal', language: 'bash', code: BACKUP }} />
+    <SimpleTable
+      caption="What to back up"
+      headers={['What', 'Why']}
+      rows={[
+        [
+          'PostgreSQL',
+          'Users, apps, keys, devices, history, drip campaigns, cron jobs. Essential.',
+        ],
+        [
+          <>
+            <M>.env</M>
+          </>,
+          <>
+            <M>VIBE_SYSTEM_KEY</M> decrypts stored notifications, <M>JWT_SECRET</M> keeps sessions
+            valid, the VAPID keys keep devices subscribed. Store it with the dump, securely.
+          </>,
+        ],
+        [
+          'Redis',
+          'Pending and delayed jobs, and the VAPID pair if you let the server generate one. Everything else in it is a cache or expires.',
+        ],
+      ]}
+    />
   </DocSection>
 );

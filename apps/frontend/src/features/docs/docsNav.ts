@@ -1,6 +1,6 @@
 /**
  * Table of contents for the docs page. Every id here is rendered as a heading id in the
- * sections, so `/docs#<id>` deep links, the left nav, the "On this page" list and the
+ * sections, so `/docs#<id>` deep links, the left nav, the "In this section" list and the
  * scrollspy all read from this one list. Change an id only together with its heading.
  */
 export interface DocSubsection {
@@ -19,6 +19,8 @@ export interface DocGroup {
   sections: DocSectionMeta[];
 }
 
+const s = (id: string, title: string): DocSubsection => ({ id, title });
+
 export const DOC_GROUPS: DocGroup[] = [
   {
     title: 'Getting started',
@@ -27,19 +29,22 @@ export const DOC_GROUPS: DocGroup[] = [
         id: 'introduction',
         title: 'Introduction',
         subsections: [
-          { id: 'how-it-works', title: 'How it works' },
-          { id: 'credentials', title: 'App credentials' },
-          { id: 'hosted-tier', title: 'Hosted tier and fair use' },
+          s('how-it-works', 'How it works'),
+          s('concepts', 'Key concepts'),
+          s('credentials', 'App credentials'),
+          s('hosted-tier', 'Hosted tier and fair use'),
         ],
       },
       {
         id: 'quick-start',
         title: 'Quick start',
         subsections: [
-          { id: 'qs-install', title: '1. Install the SDK' },
-          { id: 'qs-service-worker', title: '2. Add the service worker' },
-          { id: 'qs-register', title: '3. Register the browser' },
-          { id: 'qs-send', title: '4. Send from your server' },
+          s('qs-account', '1. Create an app'),
+          s('qs-install', '2. Install the SDK'),
+          s('qs-service-worker', '3. Add the service worker'),
+          s('qs-register', '4. Register the browser'),
+          s('qs-send', '5. Send from your server'),
+          s('qs-verify', '6. Check it arrived'),
         ],
       },
     ],
@@ -48,54 +53,75 @@ export const DOC_GROUPS: DocGroup[] = [
     title: 'SDK',
     sections: [
       {
+        id: 'sdk-package',
+        title: 'The vibe-message package',
+        subsections: [
+          s('sdk-exports', 'What it exports'),
+          s('sdk-runtime', 'Runtimes and formats'),
+          s('sdk-versions', 'Versions and compatibility'),
+        ],
+      },
+      {
         id: 'service-worker',
         title: 'Service worker',
         subsections: [
-          { id: 'sw-generate', title: 'Generate the file' },
-          { id: 'sw-behaviour', title: 'What it does with a push' },
-          { id: 'sw-customise', title: 'Customising it' },
+          s('sw-generate', 'Generate the file'),
+          s('sw-push', 'The push handler'),
+          s('sw-click', 'The click handler'),
+          s('sw-lifecycle', 'Install and activate'),
+          s('sw-scope', 'Path, scope and baseUrl'),
+          s('sw-own', 'Use your own service worker'),
+          s('sw-customise', 'Customising the file'),
         ],
       },
       {
         id: 'client-sdk',
         title: 'Client SDK',
         subsections: [
-          { id: 'client-init', title: 'Initialise' },
-          { id: 'client-register', title: 'Register a device' },
-          { id: 'client-messages', title: 'Listen for messages' },
-          { id: 'client-unregister', title: 'Unregister on sign-out' },
-          { id: 'client-reference', title: 'Reference' },
+          s('client-init', 'initNotificationClient'),
+          s('client-register', 'registerDevice'),
+          s('client-register-steps', 'What registerDevice does'),
+          s('client-register-errors', 'registerDevice errors'),
+          s('client-messages', 'Message callbacks'),
+          s('client-unregister', 'unregisterDevice'),
+          s('client-reference', 'Reference'),
         ],
       },
       {
         id: 'server-sdk',
         title: 'Server SDK',
         subsections: [
-          { id: 'server-init', title: 'Initialise' },
-          { id: 'server-send', title: 'Send a notification' },
-          { id: 'server-targeting', title: 'Choose who receives it' },
-          { id: 'server-silent', title: 'Silent notifications' },
-          { id: 'server-schedule', title: 'Schedule for later' },
-          { id: 'server-response', title: 'Response and errors' },
-          { id: 'server-reference', title: 'Reference' },
+          s('server-init', 'initServerClient'),
+          s('server-send', 'notification'),
+          s('server-targeting', 'Choosing recipients'),
+          s('server-silent', 'silentNotification'),
+          s('server-schedule', 'scheduledAt'),
+          s('server-response', 'Return value'),
+          s('server-errors', 'Errors'),
+          s('server-reference', 'Reference'),
         ],
       },
       {
         id: 'payload',
         title: 'Notification payload',
         subsections: [
-          { id: 'payload-fields', title: 'Fields' },
-          { id: 'payload-data', title: 'Custom data' },
-          { id: 'payload-device', title: 'What the browser receives' },
+          s('payload-fields', 'Fields'),
+          s('payload-rendering', 'How browsers show it'),
+          s('payload-data', 'Custom data'),
+          s('payload-limits', 'Size limits'),
+          s('payload-device', 'What the browser receives'),
         ],
       },
       {
         id: 'frameworks',
-        title: 'React and Next.js',
+        title: 'Framework guides',
         subsections: [
-          { id: 'frameworks-provider', title: 'A notification provider' },
-          { id: 'frameworks-layout', title: 'Wrap your app' },
-          { id: 'frameworks-auth', title: 'Tie it to sign-in' },
+          s('frameworks-vanilla', 'Plain JavaScript'),
+          s('frameworks-react', 'React'),
+          s('frameworks-next', 'Next.js App Router'),
+          s('frameworks-vue', 'Vue'),
+          s('frameworks-auth', 'Sign-in and sign-out'),
+          s('frameworks-backend', 'Sending from a backend route'),
         ],
       },
     ],
@@ -107,50 +133,82 @@ export const DOC_GROUPS: DocGroup[] = [
         id: 'delivery',
         title: 'Delivery and tracking',
         subsections: [
-          { id: 'delivery-flow', title: 'From send to screen' },
-          { id: 'delivery-statuses', title: 'Statuses' },
-          { id: 'delivery-failures', title: 'Failures and retries' },
+          s('delivery-flow', 'From send to screen'),
+          s('delivery-statuses', 'Statuses and who sets them'),
+          s('delivery-retries', 'Retries'),
+          s('delivery-expired', 'Expired subscriptions'),
+          s('delivery-queues', 'Queues and timing'),
         ],
       },
       {
         id: 'scheduling',
         title: 'Scheduled notifications',
         subsections: [
-          { id: 'scheduling-how', title: 'How scheduling works' },
-          { id: 'scheduling-dashboard', title: 'From the dashboard' },
+          s('scheduling-how', 'How scheduling works'),
+          s('scheduling-issue', 'Known issue: more than 24 hours ahead'),
+          s('scheduling-examples', 'Examples'),
+          s('scheduling-cancel', 'Listing and cancelling'),
         ],
       },
       {
         id: 'drip',
         title: 'Drip campaigns',
         subsections: [
-          { id: 'drip-steps', title: 'Steps' },
-          { id: 'drip-timing', title: 'When a step is sent' },
+          s('drip-steps', 'Campaigns and steps'),
+          s('drip-timing', 'When a step is sent'),
+          s('drip-example', 'A worked example'),
+          s('drip-dedupe', 'Duplicates and re-saving'),
+        ],
+      },
+      {
+        id: 'encryption',
+        title: 'Encryption',
+        subsections: [
+          s('enc-transit', 'Requests to the API'),
+          s('enc-node', 'Encrypt in Node.js'),
+          s('enc-python', 'Encrypt in Python'),
+          s('enc-rest', 'Stored notifications'),
+          s('enc-push', 'Between server and browser'),
+        ],
+      },
+      {
+        id: 'dashboard',
+        title: 'Dashboard',
+        subsections: [
+          s('dash-accounts', 'Accounts and approval'),
+          s('dash-apps', 'Apps'),
+          s('dash-keys', 'Rotating the secret key'),
+          s('dash-composer', 'Sending from the dashboard'),
+          s('dash-history', 'History and logs'),
+          s('dash-subscribers', 'Subscribers'),
+          s('dash-system-notifications', 'Dashboard notifications'),
+          s('dash-admin', 'Super-admin console'),
         ],
       },
       {
         id: 'members',
         title: 'App members and roles',
-        subsections: [
-          { id: 'members-share', title: 'Share an app' },
-          { id: 'members-roles', title: 'What each role can do' },
-        ],
+        subsections: [s('members-share', 'Share an app'), s('members-roles', 'Role matrix')],
       },
       {
         id: 'cron-jobs',
         title: 'HTTP cron jobs',
         subsections: [
-          { id: 'cron-create', title: 'Create a job' },
-          { id: 'cron-runs', title: 'Runs, logs and alerts' },
+          s('cron-create', 'Settings'),
+          s('cron-schedule', 'Schedules and time zones'),
+          s('cron-execution', 'How a run executes'),
+          s('cron-runs', 'Logs, run now and pausing'),
+          s('cron-alerts', 'Failure alerts'),
         ],
       },
       {
         id: 'limits',
         title: 'Limits and retention',
         subsections: [
-          { id: 'limits-account', title: 'Account limits' },
-          { id: 'limits-retention', title: 'History retention' },
-          { id: 'limits-rate', title: 'Rate limits' },
+          s('limits-account', 'Account limits'),
+          s('limits-retention', 'History retention'),
+          s('limits-rate', 'Rate limits'),
+          s('limits-size', 'Size limits'),
         ],
       },
     ],
@@ -162,12 +220,32 @@ export const DOC_GROUPS: DocGroup[] = [
         id: 'self-hosting',
         title: 'Self-hosting',
         subsections: [
-          { id: 'sh-what-runs', title: 'What runs' },
-          { id: 'sh-env', title: 'Configure .env' },
-          { id: 'sh-start', title: 'Start the stack' },
-          { id: 'sh-external', title: 'External Postgres and Redis' },
-          { id: 'sh-connect', title: 'Point the SDK at your server' },
-          { id: 'sh-license', title: 'Licence check at boot' },
+          s('sh-what-runs', 'What runs'),
+          s('sh-differences', 'How it differs from hosted'),
+          s('sh-env', 'Configure .env'),
+          s('sh-start', 'Start the stack'),
+          s('sh-proxy', 'HTTPS and a reverse proxy'),
+          s('sh-external', 'External Postgres and Redis'),
+          s('sh-connect', 'Point the SDK at your server'),
+          s('sh-license', 'Licence check at boot'),
+          s('sh-upgrade', 'Upgrading'),
+          s('sh-backup', 'Backups'),
+        ],
+      },
+      {
+        id: 'configuration',
+        title: 'Configuration reference',
+        subsections: [
+          s('config-app', 'Application'),
+          s('config-database', 'Database'),
+          s('config-auth', 'Auth and super admin'),
+          s('config-vapid', 'Web push (VAPID)'),
+          s('config-http', 'HTTP, CORS and Swagger'),
+          s('config-redis', 'Redis'),
+          s('config-smtp', 'Email (SMTP)'),
+          s('config-enterprise', 'Self-hosted and licence'),
+          s('config-internal', 'Internal app and encryption'),
+          s('config-workers', 'Workers, logs and rate limits'),
         ],
       },
     ],
@@ -179,37 +257,44 @@ export const DOC_GROUPS: DocGroup[] = [
         id: 'rest-api',
         title: 'REST API',
         subsections: [
-          { id: 'api-base-url', title: 'Base URL' },
-          { id: 'api-encryption', title: 'Encrypted bodies' },
-          { id: 'api-vapid', title: 'Get the VAPID key' },
-          { id: 'api-register', title: 'Register a device' },
-          { id: 'api-unregister', title: 'Unregister a device' },
-          { id: 'api-send', title: 'Send a notification' },
-          { id: 'api-track', title: 'Report delivery' },
-          { id: 'api-health', title: 'Health' },
+          s('api-base-url', 'Base URL and prefix'),
+          s('api-auth', 'Authentication'),
+          s('api-vapid', 'GET /sdk/vapid-public-key'),
+          s('api-register', 'POST /sdk/register-device'),
+          s('api-unregister', 'POST /sdk/unregister-device'),
+          s('api-send', 'POST /push/send'),
+          s('api-track', 'POST /sdk/track'),
+          s('api-health', 'GET /health'),
+          s('api-license', 'GET /user/verify-license'),
         ],
       },
       {
         id: 'errors',
         title: 'Errors',
         subsections: [
-          { id: 'errors-format', title: 'Error body' },
-          { id: 'errors-codes', title: 'Common codes' },
-          { id: 'errors-sdk', title: 'Errors in the SDK' },
+          s('errors-format', 'Error body'),
+          s('errors-sdk', 'Errors in the SDK'),
+          s('errors-catalogue', 'Every error code'),
         ],
       },
       {
         id: 'troubleshooting',
         title: 'Troubleshooting',
         subsections: [
-          { id: 'faq-nothing-in-foreground', title: 'Nothing shows while the tab is open' },
-          { id: 'faq-permission', title: 'Permission was denied' },
-          { id: 'faq-ios', title: 'iPhone and iPad' },
-          { id: 'faq-wrong-key', title: 'Invalid payload encryption' },
-          { id: 'faq-inactive', title: 'App is not activated' },
-          { id: 'faq-missing-device', title: 'A user gets nothing' },
-          { id: 'faq-replaced', title: 'Notifications replace each other' },
-          { id: 'faq-sw-path', title: 'Service worker not found' },
+          s('faq-nothing-in-foreground', 'Nothing shows while the tab is open'),
+          s('faq-permission', 'Permission denied'),
+          s('faq-no-sw', 'Service worker fails to register'),
+          s('faq-ios', 'iPhone and iPad'),
+          s('faq-browsers', 'Firefox and Safari differences'),
+          s('faq-wrong-key', 'Invalid payload encryption'),
+          s('faq-app-not-found', 'App not found'),
+          s('faq-missing-device', 'A user gets nothing'),
+          s('faq-expired', 'Devices keep expiring'),
+          s('faq-vapid', 'VAPID key changed'),
+          s('faq-cors', 'CORS errors'),
+          s('faq-self-hosted-url', 'Self-hosted baseUrl'),
+          s('faq-replaced', 'Notifications replace each other'),
+          s('faq-scheduled', 'A scheduled notification never arrived'),
         ],
       },
     ],
@@ -219,21 +304,24 @@ export const DOC_GROUPS: DocGroup[] = [
 export const DOC_SECTIONS: DocSectionMeta[] = DOC_GROUPS.flatMap((g) => g.sections);
 
 /** Every heading id in page order: each section followed by its subsections. */
-export const DOC_HEADING_IDS: string[] = DOC_SECTIONS.flatMap((s) => [
-  s.id,
-  ...s.subsections.map((sub) => sub.id),
+export const DOC_HEADING_IDS: string[] = DOC_SECTIONS.flatMap((sec) => [
+  sec.id,
+  ...sec.subsections.map((sub) => sub.id),
 ]);
 
 /** Maps any heading id (section or subsection) to the section it belongs to. */
 export const SECTION_OF: Record<string, string> = Object.fromEntries(
-  DOC_SECTIONS.flatMap((s) => [[s.id, s.id], ...s.subsections.map((sub) => [sub.id, s.id])])
+  DOC_SECTIONS.flatMap((sec) => [
+    [sec.id, sec.id],
+    ...sec.subsections.map((sub) => [sub.id, sec.id]),
+  ])
 );
 
 export const sectionMeta = (id: string): DocSectionMeta =>
-  DOC_SECTIONS.find((s) => s.id === id) ?? DOC_SECTIONS[0];
+  DOC_SECTIONS.find((sec) => sec.id === id) ?? DOC_SECTIONS[0];
 
 export const subsectionTitle = (sectionId: string, id: string): string =>
-  sectionMeta(sectionId).subsections.find((s) => s.id === id)?.title ?? id;
+  sectionMeta(sectionId).subsections.find((sub) => sub.id === id)?.title ?? id;
 
 /** Public base URL of the hosted gateway (the SDK default). */
 export const CLOUD_API = 'https://vibemessage.sailorlabs.in/api';

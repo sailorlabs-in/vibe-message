@@ -6,6 +6,7 @@ import {
   DocHeading,
   DocLink,
   DocSection,
+  M,
   OptionTable,
   Prose,
 } from '@/features/docs/components/DocBlocks';
@@ -17,11 +18,15 @@ const FLOW = [
   },
   {
     title: 'Your server sends a notification',
-    body: 'The server SDK posts the notification, encrypted with your secret key. Vibe Message stores it and queues delivery.',
+    body: 'The server SDK posts the notification, encrypted with your secret key. The API stores it and queues delivery, then answers at once.',
   },
   {
-    title: 'The browser shows it',
-    body: 'A worker delivers it through the browser’s push service. The service worker on your site shows it, or hands it to your open tab, and reports back.',
+    title: 'A worker delivers it',
+    body: 'A background worker sends it to each matching device through the browser vendor’s push service (Google, Mozilla, Apple or Microsoft).',
+  },
+  {
+    title: 'The browser shows it and reports back',
+    body: 'The service worker on your site shows the notification, or hands it to your open tab, and reports delivery so your history shows what happened.',
   },
 ];
 
@@ -30,14 +35,15 @@ export const Introduction: React.FC = () => (
     <Prose>
       <p>
         Vibe Message is a web push service. You create an app in the dashboard, add the{' '}
-        <code>vibe-message</code> package to your site, register each browser as a device for your
-        own user id, and send notifications from your backend. It is built on the Web Push standard
-        (VAPID), so there is no vendor SDK inside the browser beyond a small client and one service
-        worker file.
+        <code>vibe-message</code> npm package to your site, register each browser as a device for
+        your own user id, and send notifications from your backend. It is built on the Web Push
+        standard (RFC 8030, RFC 8291 and VAPID), so the browser side is a small client plus one
+        service worker file that lives in your project.
       </p>
       <p>
-        Use it on the hosted service at <code>vibemessage.sailorlabs.in</code>, or run the whole
-        stack on your own servers with Docker (<DocLink to="self-hosting">self-hosting</DocLink>).
+        Use the hosted service at <code>vibemessage.sailorlabs.in</code>, or run the whole stack on
+        your own servers with Docker (<DocLink to="self-hosting">self-hosting</DocLink>). The same
+        SDK works with both.
       </p>
     </Prose>
 
@@ -67,18 +73,63 @@ export const Introduction: React.FC = () => (
         time="now"
       />
       <Caption>
-        What the reader sees when your tab is in the background or closed. When your tab is open and
-        visible, the message goes to your code instead (see{' '}
-        <DocLink to="client-messages">listen for messages</DocLink>).
+        What the reader sees when your site is in the background or closed. When a tab of your site
+        is open and visible, the message goes to your code instead (see{' '}
+        <DocLink to="client-messages">message callbacks</DocLink>).
       </Caption>
     </div>
 
+    <DocHeading id="concepts" />
+    <OptionTable
+      label="Term"
+      plainNames
+      hideType
+      caption="Key concepts"
+      rows={[
+        {
+          name: 'App',
+          children:
+            'One project or website. It has its own credentials, devices, history, drip campaign and members. You can switch an app off without deleting it.',
+        },
+        {
+          name: 'External user id',
+          children: (
+            <>
+              Your own identifier for a person (database id, email, anything stable), passed as a
+              string. You target notifications with it; Vibe Message never needs your user data.
+            </>
+          ),
+        },
+        {
+          name: 'Device',
+          children: (
+            <>
+              One browser’s push subscription registered for one external user id in one app. A
+              person signed in on a laptop and a phone has two devices. Each device stores the
+              browser’s time zone and is either active or inactive.
+            </>
+          ),
+        },
+        {
+          name: 'Notification',
+          children:
+            'One send: visible or silent, immediate or scheduled, to everyone or to a list of user ids. It is kept in the app’s history until retention removes it.',
+        },
+        {
+          name: 'Delivery log',
+          children: (
+            <>
+              One line per device per notification, with a status (<M>PENDING</M>, <M>SENT</M>,{' '}
+              <M>DELIVERED</M> or <M>FAILED</M>) and an error message when it failed.
+            </>
+          ),
+        },
+      ]}
+    />
+
     <DocHeading id="credentials" />
     <Prose>
-      <p>
-        Every app you create in the dashboard gets three values. Find them on the app’s overview
-        tab.
-      </p>
+      <p>Every app gets three values when you create it. Find them on the app’s overview tab.</p>
     </Prose>
     <OptionTable
       label="Credential"
@@ -90,42 +141,53 @@ export const Introduction: React.FC = () => (
           name: 'App ID',
           children: (
             <>
-              Public identifier, starts with <code className="font-mono text-xs">app_</code>. Used
-              by both SDKs.
+              Public identifier: <M>app_</M> followed by 16 letters and digits. Used by both SDKs
+              and sent in clear in every request.
             </>
           ),
         },
         {
           name: 'Public key',
-          children:
-            'Used by the client SDK in the browser. It encrypts device registrations, so it is safe to ship in your frontend bundle.',
+          children: (
+            <>
+              Used by the client SDK. It encrypts device registrations, and it is safe to ship in
+              your frontend bundle. It cannot send notifications. Despite its name it starts with{' '}
+              <M>sk_</M>, like the secret key.
+            </>
+          ),
         },
         {
           name: 'Secret key',
-          children:
-            'Used by the server SDK only. Anyone holding it can send notifications to your users. You can rotate it from the app page; the old key stops working at once.',
+          children: (
+            <>
+              <M>sk_</M> followed by 64 characters. Used by the server SDK only: whoever holds it
+              can send notifications to all your users. The owner can rotate it at any time.
+            </>
+          ),
         },
       ]}
     />
     <Callout tone="bad" title="Keep the secret key on your server">
-      Never put the secret key in frontend code, a mobile app or a public repository. If it leaks,
-      rotate it from the app page and update your backend.
+      Never put the secret key in frontend code, a mobile app or a public repository. Because the
+      public and secret keys look alike, check which one you copied. If the secret leaks,{' '}
+      <DocLink to="dash-keys">rotate it</DocLink> and update your backend.
     </Callout>
 
     <DocHeading id="hosted-tier" />
     <Prose>
       <p>
         The hosted service is free and runs on a single shared node. It is meant for students,
-        personal projects, prototypes and small applications. New accounts are reviewed by an
-        administrator before they can create apps, and each account has an app limit and a cron job
-        limit (see <DocLink to="limits">limits and retention</DocLink>).
+        personal projects, prototypes and small applications. New accounts start as pending:
+        confirming your email address approves the account, or an administrator approves it. An
+        approved account can create 5 apps and 10 cron jobs unless an administrator raises the
+        limits (see <DocLink to="dash-accounts">accounts and approval</DocLink>).
       </p>
       <p>
         Large or commercial workloads are not a fit for the shared tier. Run your own install
         instead: request an enterprise licence key from the Enterprise tab of your{' '}
         <Link to="/profile">profile</Link> and follow the{' '}
-        <DocLink to="self-hosting">self-hosting guide</DocLink>. A self-hosted install has no app or
-        cron job limits.
+        <DocLink to="self-hosting">self-hosting guide</DocLink>. A self-hosted install approves
+        sign-ups automatically and has no app or cron job limits.
       </p>
     </Prose>
   </DocSection>
