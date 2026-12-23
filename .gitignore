@@ -74,7 +74,6 @@ web_modules/
 
 # dotenv environment variables file
 .env
-.env.test
 .env.prod
 .env.production
 .env.local
