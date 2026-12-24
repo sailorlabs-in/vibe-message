@@ -96,9 +96,29 @@ describe('PushProcessor', () => {
       10,
       ['u1'],
       undefined,
+      undefined,
       undefined
     );
     expect(job.updateProgress).toHaveBeenCalledWith(100);
     expect(res).toEqual({ sent: 5, failed: 0 });
+  });
+
+  it('passes the deferred flag of a quiet-hours re-queue through', async () => {
+    const job = {
+      id: 'deferred-push-1-1700000000000',
+      data: { notificationId: 1, appId: 10, targetDeviceIds: [3, 4], deferred: true },
+      attemptsMade: 0,
+      updateProgress: jest.fn().mockResolvedValue(undefined),
+    };
+
+    await processor.process(job as any);
+    expect(mockPushDeliveryService.executePushDelivery).toHaveBeenCalledWith(
+      1,
+      10,
+      undefined,
+      undefined,
+      [3, 4],
+      true
+    );
   });
 });

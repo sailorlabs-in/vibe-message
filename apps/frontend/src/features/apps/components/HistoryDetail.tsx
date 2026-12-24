@@ -1,10 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { RiCodeSSlashLine, RiDeleteBinLine, RiRefreshLine } from '@remixicon/react';
+import {
+  RiCloseCircleLine,
+  RiCodeSSlashLine,
+  RiDeleteBinLine,
+  RiRefreshLine,
+} from '@remixicon/react';
 import {
   getApiErrorMessage,
   useGetNotificationLogsQuery,
   type NotificationLogEntry,
   type NotificationLogStatus,
+  type NotificationStats,
 } from '@/store/api';
 import {
   Badge,
@@ -29,6 +35,13 @@ import { gsap, useGSAP, DUR, EASE, motion } from '@/lib/gsap';
 import { cn } from '@/utils/cn';
 import { useHistoryPayload, payloadClickUrl } from './HistoryPayload';
 import { formatPushDateTime, readTargets, relativeTime } from './PushUtils';
+import {
+  EngagementStats,
+  filtersLabel,
+  logInformation,
+  optionsLabel,
+  statsFromLogs,
+} from './HistoryStats';
 
 export interface HistoryNotification {
   id: number;
@@ -37,6 +50,11 @@ export interface HistoryNotification {
   created_at: string;
   scheduled_at?: string | null;
   target_user_ids?: string | null;
+  cancelled_at?: string | null;
+  target_topics?: string | null;
+  target_properties?: string | null;
+  options_json?: string | null;
+  stats?: NotificationStats;
 }
 
 export type HistoryLogStatus = NotificationLogStatus;
@@ -58,6 +76,8 @@ export interface HistoryDetailProps {
   /** Viewers cannot delete or cancel. */
   canDelete: boolean;
   onDelete: (n: HistoryNotification) => void;
+  /** Cancels a scheduled push that has not gone out (moderator+). */
+  onCancel?: (n: HistoryNotification) => void;
   onViewPayload: (n: HistoryNotification) => void;
 }
 
@@ -66,6 +86,7 @@ const STAT_ORDER: Array<{ status: HistoryLogStatus; label: string; bar: string }
   { status: 'SENT', label: 'Sent', bar: 'bg-ok/45' },
   { status: 'FAILED', label: 'Failed', bar: 'bg-bad' },
   { status: 'PENDING', label: 'Pending', bar: 'bg-signal' },
+  { status: 'SKIPPED', label: 'Skipped', bar: 'bg-line-strong' },
 ];
 
 export function audienceLabel(raw?: string | null): string {
@@ -89,8 +110,10 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
   isScheduled,
   canDelete,
   onDelete,
+  onCancel,
   onViewPayload,
 }) => {
+  const cancelled = !!notification?.cancelled_at;
   const id = notification?.id ?? null;
   const { data, loading: payloadLoading } = useHistoryPayload(
     appId,
@@ -103,7 +126,7 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
   const logsQuery = useGetNotificationLogsQuery(
     { appId, notificationId: id ?? 0 },
     {
-      skip: !open || isScheduled || !id,
+      skip: !open || isScheduled || cancelled || !id,
       pollingInterval: open && poll ? LOG_POLL_MS : 0,
       skipPollingIfUnfocused: true,
     }
@@ -130,7 +153,13 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
   }, [open, id]);
 
   const counts = useMemo(() => {
-    const c: Record<HistoryLogStatus, number> = { DELIVERED: 0, SENT: 0, FAILED: 0, PENDING: 0 };
+    const c: Record<HistoryLogStatus, number> = {
+      DELIVERED: 0,
+      SENT: 0,
+      FAILED: 0,
+      PENDING: 0,
+      SKIPPED: 0,
+    };
     logs.forEach((l) => {
       if (l.status in c) {
         c[l.status] += 1;
@@ -138,6 +167,13 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
     });
     return c;
   }, [logs]);
+  // Live from the logs once they load; the list's aggregate until then.
+  const engagement = useMemo(
+    () => (logs.length ? statsFromLogs(logs) : (notification?.stats ?? null)),
+    [logs, notification?.stats]
+  );
+  const filters = filtersLabel(notification?.target_topics, notification?.target_properties);
+  const options = optionsLabel(notification?.options_json);
 
   const content = useRef<HTMLDivElement>(null);
   const hasLogs = logs.length > 0;
@@ -261,7 +297,16 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
                 onClick={() => onDelete(notification)}
                 className="mr-auto text-bad hover:bg-bad-soft hover:text-bad"
               >
-                {isScheduled ? 'Cancel notification' : 'Delete notification'}
+                Delete notification
+              </Button>
+            )}
+            {canDelete && onCancel && isScheduled && !cancelled && (
+              <Button
+                variant="secondary"
+                icon={<RiCloseCircleLine size={16} />}
+                onClick={() => onCancel(notification)}
+              >
+                Cancel notification
               </Button>
             )}
             <Button
@@ -310,10 +355,22 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
                     <span className="break-all">{audienceLabel(notification.target_user_ids)}</span>
                   ),
                 },
+                ...(filters
+                  ? [{ label: 'Filters', value: <span className="break-all">{filters}</span> }]
+                  : []),
                 {
                   label: 'Type',
                   value: notification.is_silent ? 'Data-only (silent)' : 'Visible',
                 },
+                ...(options ? [{ label: 'Delivery options', value: options }] : []),
+                ...(cancelled
+                  ? [
+                      {
+                        label: 'Cancelled',
+                        value: formatPushDateTime(notification.cancelled_at),
+                      },
+                    ]
+                  : []),
                 {
                   label: 'Click action',
                   value: clickUrl ? (
@@ -338,14 +395,19 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
             />
           </div>
 
-          {isScheduled ? (
+          {cancelled ? (
+            <Callout title="Cancelled">
+              This scheduled notification was cancelled on{' '}
+              {formatPushDateTime(notification.cancelled_at)} and will not be sent to any device.
+            </Callout>
+          ) : isScheduled ? (
             <Callout tone="signal" title="Waiting to send">
               Goes out{' '}
               {notification.scheduled_at
                 ? `on ${formatPushDateTime(notification.scheduled_at)}`
                 : 'at its scheduled time'}
-              . Delivery logs appear in History after it is sent. Cancel it to delete it before
-              then.
+              . Delivery logs appear in History after it is sent. Cancel it to stop it, or delete
+              it.
             </Callout>
           ) : (
             <section aria-labelledby="history-delivery" className="space-y-3">
@@ -384,7 +446,7 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
                       ) : null
                     )}
                   </div>
-                  <dl className="grid grid-cols-2 divide-line sm:grid-cols-5 sm:divide-x">
+                  <dl className="grid grid-cols-2 divide-line sm:grid-cols-6 sm:divide-x">
                     <div data-stat className="px-4 py-3">
                       <dt className="text-xs text-ink-muted">Devices</dt>
                       <dd className="tabular text-xl font-extrabold text-ink">{logs.length}</dd>
@@ -406,6 +468,10 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
                     ))}
                   </dl>
                 </div>
+              )}
+
+              {engagement && engagement.total > 0 && !notification.is_silent && (
+                <EngagementStats stats={engagement} />
               )}
 
               <div className="overflow-hidden rounded-panel border border-line">
@@ -454,33 +520,39 @@ export const HistoryDetail: React.FC<HistoryDetailProps> = ({
                         </tr>
                       </THead>
                       <TBody>
-                        {logs.map((log) => (
-                          <TR key={log.id}>
-                            <TD className="max-w-[12rem] truncate font-mono text-xs">
-                              {log.device_token?.external_user_id || 'Unknown'}
-                            </TD>
-                            <TD className="tabular hidden text-xs text-ink-soft sm:table-cell">
-                              Device #{log.device_token?.id || log.device_token_id}
-                            </TD>
-                            <TD className="hidden md:table-cell">
-                              <Badge>{log.device_token?.platform || 'Web Push'}</Badge>
-                            </TD>
-                            <TD>
-                              <span data-log-status={log.id} className="inline-flex">
-                                <StatusBadge status={log.status} />
-                              </span>
-                            </TD>
-                            <TD
-                              className={cn(
-                                'max-w-[16rem] text-xs',
-                                log.error_message ? 'break-words text-bad' : 'text-ink-muted'
-                              )}
-                            >
-                              {log.error_message ||
-                                (log.status === 'PENDING' ? 'Waiting for the worker' : 'Success')}
-                            </TD>
-                          </TR>
-                        ))}
+                        {logs.map((log) => {
+                          const info = logInformation(log);
+                          return (
+                            <TR key={log.id}>
+                              <TD className="max-w-[12rem] truncate font-mono text-xs">
+                                {log.device_token?.external_user_id || 'Unknown'}
+                              </TD>
+                              <TD className="tabular hidden text-xs text-ink-soft sm:table-cell">
+                                Device #{log.device_token?.id || log.device_token_id}
+                              </TD>
+                              <TD className="hidden md:table-cell">
+                                <Badge>{log.device_token?.platform || 'Web Push'}</Badge>
+                              </TD>
+                              <TD>
+                                <span data-log-status={log.id} className="inline-flex">
+                                  <StatusBadge status={log.status} />
+                                </span>
+                              </TD>
+                              <TD
+                                className={cn(
+                                  'max-w-[16rem] break-words text-xs',
+                                  info.tone === 'bad'
+                                    ? 'text-bad'
+                                    : info.tone === 'ok'
+                                      ? 'font-semibold text-ok'
+                                      : 'text-ink-muted'
+                                )}
+                              >
+                                {info.text}
+                              </TD>
+                            </TR>
+                          );
+                        })}
                       </TBody>
                     </Table>
                   </div>

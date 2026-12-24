@@ -5,6 +5,12 @@
  * request fields where the gateway reads them that way).
  */
 import type {
+  DevicePropertyValue,
+  NotificationAction,
+  PushDeliveryOptions,
+  PushUrgency,
+} from '@vibe-message/shared-constants';
+import type {
   App,
   AppMember,
   AppWithStats,
@@ -16,6 +22,7 @@ import type {
 } from '@/types';
 
 export type { App, AppMember, AppWithStats, AuthResponse, User, UserRole, UserStatus, Warning };
+export type { DevicePropertyValue, NotificationAction, PushDeliveryOptions, PushUrgency };
 
 // ── Envelopes ────────────────────────────────────────────────────────────────
 
@@ -63,6 +70,11 @@ export interface UpdateAppRequest {
   is_active?: boolean;
   /** Days to keep notifications; `null` falls back to the global default. */
   retention_days?: number | null;
+  /** Quiet hours 'HH:MM' (24 h, subscriber's local time). Send both or neither; `null` turns them off. */
+  quiet_hours_start?: string | null;
+  quiet_hours_end?: string | null;
+  /** 1–100 visible pushes per device per local day; `null` removes the cap. */
+  frequency_cap_per_day?: number | null;
 }
 
 export interface UpdateAppArg {
@@ -101,6 +113,21 @@ export interface Subscriber {
   updated_at: string;
   /** Browser family derived from the push endpoint, e.g. "Chrome", "Firefox", "Web Push". */
   platform: string;
+  /** IANA timezone reported by the SDK, when known. */
+  timezone?: string | null;
+  /** Key/value properties set with `setProperties` (SDK 1.2+). */
+  properties?: Record<string, DevicePropertyValue>;
+  /** Topics the device is subscribed to (SDK 1.2+). */
+  topics?: string[];
+  /** The user muted this device until then (ISO); null or past = not muted. */
+  muted_until?: string | null;
+}
+
+/** One row of GET /apps/:id/topics. */
+export interface AppTopic {
+  topic: string;
+  /** Devices of the app subscribed to it. */
+  deviceCount: number;
 }
 
 /** GET /apps/system/public: public credentials of the internal "Admin Panel Notifications" app. */
@@ -120,15 +147,37 @@ export interface NotificationPayload {
   click_action?: string;
   data?: Record<string, unknown> | string;
   silent?: boolean;
+  /** Up to 2 action buttons (SDK 1.2+ service worker). */
+  actions?: NotificationAction[];
+  badge?: string;
+  tag?: string;
+  renotify?: boolean;
+  requireInteraction?: boolean;
+  vibrate?: number[];
+  timestamp?: number;
+  lang?: string;
+  dir?: 'auto' | 'ltr' | 'rtl';
+}
+
+/** Who receives a push. Every given filter must match (AND). Omit for every active device. */
+export interface PushTargetsInput {
+  /** Any of these external user ids. */
+  externalUserIds?: string[];
+  /** Devices subscribed to any of these topics. */
+  topics?: string[];
+  /** Every key must match; an array value means any of those values. */
+  properties?: Record<string, DevicePropertyValue | DevicePropertyValue[]>;
 }
 
 /** POST /apps/:id/push body. */
 export interface SendPushRequest {
   notification: NotificationPayload;
-  /** Omit (or pass an empty list) to send to every active device of the app. */
-  targets?: { externalUserIds: string[] };
+  /** Omit (or leave every list empty) to send to every active device of the app. */
+  targets?: PushTargetsInput;
   /** ISO date-time; when set the push is scheduled instead of sent now. */
   scheduledAt?: string;
+  /** TTL, urgency and collapse key. */
+  options?: PushDeliveryOptions;
 }
 
 export interface SendPushArg {
@@ -160,6 +209,35 @@ export interface NotificationRecord {
   dispatched_at: string | null;
   created_by: number | null;
   created_at: string;
+  /** Set when a scheduled push was cancelled before it went out. */
+  cancelled_at?: string | null;
+  /** JSON array of topics the push targeted, or null. */
+  target_topics?: string | null;
+  /** JSON object of property filters, or null. */
+  target_properties?: string | null;
+  /** JSON `PushDeliveryOptions` (ttl, urgency, collapseKey), or null. */
+  options_json?: string | null;
+  /** Delivery and engagement totals over the notification's logs (history rows). */
+  stats?: NotificationStats;
+}
+
+/** Per-notification totals, one aggregate over its delivery logs. */
+export interface NotificationStats {
+  /** Logs (targeted devices). */
+  total: number;
+  sent: number;
+  delivered: number;
+  failed: number;
+  /** Not sent because the device was muted or hit the frequency cap. */
+  skipped: number;
+  clicked: number;
+  dismissed: number;
+}
+
+/** `data` of POST /apps/:id/notifications/:nid/cancel. */
+export interface CancelNotificationResult {
+  notificationId: number;
+  cancelled: true;
 }
 
 /** Identifies one notification of one app. */
@@ -168,7 +246,10 @@ export interface NotificationRef {
   notificationId: number;
 }
 
-export type NotificationLogStatus = 'PENDING' | 'SENT' | 'FAILED' | 'DELIVERED';
+export type NotificationLogStatus = 'PENDING' | 'SENT' | 'FAILED' | 'DELIVERED' | 'SKIPPED';
+
+/** `error_message` of a `SKIPPED` log. */
+export type NotificationSkipReason = 'DEVICE_MUTED' | 'FREQUENCY_CAPPED';
 
 /** One row of GET /apps/:id/notifications/:nid/logs (one per targeted device). */
 export interface NotificationLogEntry {
@@ -176,8 +257,17 @@ export interface NotificationLogEntry {
   notification_id: number;
   device_token_id: number;
   status: NotificationLogStatus;
+  /** Failure text, or the skip reason (`NotificationSkipReason`) of a SKIPPED log. */
   error_message: string | null;
   sent_at: string | null;
+  delivered_at?: string | null;
+  /** First click on the notification (SDK 1.2+ service worker). */
+  clicked_at?: string | null;
+  /** Id of the action button clicked, or null for the notification body. */
+  clicked_action?: string | null;
+  dismissed_at?: string | null;
+  /** Read in the in-app inbox (or clicked). */
+  read_at?: string | null;
   device_token?: {
     id: number;
     external_user_id: string;
@@ -384,7 +474,7 @@ export interface DeleteUserResult {
 }
 
 /** One row of GET /admin/notifications: a decrypted push sent through the internal app. */
-export interface AdminNotification extends Partial<NotificationPayload> {
+export interface AdminNotification extends Partial<Omit<NotificationPayload, 'timestamp'>> {
   id: number;
   timestamp: string;
 }

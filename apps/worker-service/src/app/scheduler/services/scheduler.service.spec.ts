@@ -166,7 +166,13 @@ describe('SchedulerService', () => {
     // Each due row is claimed atomically before it is enqueued.
     const claim = deleteQbs.find((qb) => qb.set.mock.calls.length > 0);
     expect(claim.set).toHaveBeenCalledWith({ dispatched_at: expect.any(Date) });
-    expect(claim.where).toHaveBeenCalledWith('id = :id AND dispatched_at IS NULL', { id: 1 });
+    expect(claim.where).toHaveBeenCalledWith(
+      'id = :id AND dispatched_at IS NULL AND cancelled_at IS NULL',
+      { id: 1 }
+    );
+    // Cancelled scheduled pushes are never picked up.
+    const select = deleteQbs.find((qb) => qb.getMany.mock.calls.length > 0);
+    expect(select.andWhere).toHaveBeenCalledWith('n.cancelled_at IS NULL');
     expect(mockPushQueue.add).toHaveBeenCalledWith(
       'deliver-push',
       { notificationId: 1, appId: 10, targetUserIds: ['u1'], fromScheduler: true },

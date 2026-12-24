@@ -43,6 +43,17 @@ const STATUSES: { status: string; setBy: React.ReactNode; meaning: React.ReactNo
       </>
     ),
   },
+  {
+    status: 'SKIPPED',
+    setBy: 'Worker, instead of sending',
+    meaning: (
+      <>
+        Not sent on purpose: the device was muted (<M>DEVICE_MUTED</M>) or had reached the
+        app&apos;s daily frequency cap (<M>FREQUENCY_CAPPED</M>). See{' '}
+        <DocLink to="opt-quiet">quiet hours and frequency cap</DocLink>.
+      </>
+    ),
+  },
 ];
 
 export const Delivery: React.FC = () => (
@@ -67,8 +78,10 @@ export const Delivery: React.FC = () => (
         </li>
         <li>
           <strong>Pick devices.</strong> A worker takes the job, marks the notification as
-          dispatched and loads the app&apos;s active devices, filtered by <code>externalUsers</code>{' '}
-          when you gave any. No matching device means the job ends with no logs at all.
+          dispatched and loads the app&apos;s active devices, filtered by <code>externalUsers</code>
+          , <code>topics</code> and <code>properties</code> when you gave any (see{' '}
+          <DocLink to="tgt-server">targeting</DocLink>). No matching device means the job ends with
+          no logs at all. Devices in the app&apos;s quiet hours are held until they end.
         </li>
         <li>
           <strong>Send.</strong> For every device, in parallel, it writes a <em>Pending</em> log,
@@ -113,6 +126,11 @@ export const Delivery: React.FC = () => (
     </Table>
     <Prose>
       <ul>
+        <li>
+          With the 1.2 service worker, clicks and dismissals are recorded on the log too (clicked
+          time, the action button id, dismissed time) through <M>POST /sdk/track-event</M>. A click
+          on a log still marked <em>Sent</em> also marks it <em>Delivered</em>.
+        </li>
         <li>
           A notification sent to a tab in the foreground is reported as <em>Delivered</em> even
           though the browser did not show a system notification.

@@ -6,6 +6,7 @@ import {
   UpdateDateColumn,
   ManyToOne,
   JoinColumn,
+  OneToMany,
 } from 'typeorm';
 import { App } from './app.entity';
 
@@ -32,6 +33,17 @@ export class DeviceToken {
 
   @Column({ name: 'is_active', default: true })
   is_active!: boolean;
+
+  /** Key-value attributes set through the SDK (`setProperties`), used for targeting. */
+  @Column({ type: 'jsonb', default: {} })
+  properties!: Record<string, string | number | boolean>;
+
+  /** The end user muted notifications until this time (SDK `mute`). Null = not muted. */
+  @Column({ name: 'muted_until', type: 'timestamp', nullable: true })
+  muted_until!: Date | null;
+
+  @OneToMany('DeviceTopic', (topic: any) => topic.device)
+  topics!: any[];
 
   @CreateDateColumn({ name: 'drip_anchor_date' })
   drip_anchor_date!: Date;

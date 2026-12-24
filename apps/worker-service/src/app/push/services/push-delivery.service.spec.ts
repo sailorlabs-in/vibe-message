@@ -1,11 +1,14 @@
-import { DeviceToken, Notification, NotificationLog } from '@vibe-message/database';
+import { App, DeviceToken, Notification, NotificationLog } from '@vibe-message/database';
+import { QueueNames } from '@vibe-message/queues';
+import { RedisService } from '@vibe-message/redis';
 import { WebPushService } from '@vibe-message/web-push';
+import { getQueueToken } from '@nestjs/bullmq';
 import { Test } from '@nestjs/testing';
 import type { TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 
-import { PushDeliveryService } from './push-delivery.service';
+import { PushDeliveryService, toWebPushOptions } from './push-delivery.service';
 
 describe('PushDeliveryService', () => {
   let service: PushDeliveryService;
@@ -18,6 +21,10 @@ describe('PushDeliveryService', () => {
     scheduled_at: null as Date | null,
     target_user_ids: null,
     dispatched_at: null as Date | null,
+    target_topics: null as string | null,
+    target_properties: null as string | null,
+    options_json: null as string | null,
+    cancelled_at: null as Date | null,
     created_at: new Date(),
   };
 
@@ -31,6 +38,14 @@ describe('PushDeliveryService', () => {
     }),
     timezone: 'UTC',
     is_active: true,
+    muted_until: null as Date | null,
+  };
+
+  const mockApp = {
+    id: 10,
+    quiet_hours_start: null as string | null,
+    quiet_hours_end: null as string | null,
+    frequency_cap_per_day: null as number | null,
   };
 
   const deviceQb = {
@@ -64,6 +79,12 @@ describe('PushDeliveryService', () => {
     createQueryBuilder: jest.fn(() => sentUpdateQb),
   };
 
+  const mockAppRepo = { findOne: jest.fn() };
+
+  const mockRedisClient = { incr: jest.fn(), expire: jest.fn().mockResolvedValue(1) };
+  const mockRedisService = { client: mockRedisClient };
+  const mockPushQueue = { add: jest.fn().mockResolvedValue({ id: 'job' }) };
+
   const mockDataSource = {
     getRepository: jest.fn((entity) => {
       if (entity === Notification) {
@@ -71,6 +92,9 @@ describe('PushDeliveryService', () => {
       }
       if (entity === DeviceToken) {
         return mockDeviceRepo;
+      }
+      if (entity === App) {
+        return mockAppRepo;
       }
       throw new Error('unexpected repository');
     }),
@@ -86,6 +110,8 @@ describe('PushDeliveryService', () => {
     mockNotificationRepo.findOne.mockResolvedValue({ ...mockNotification });
     deviceQb.getMany.mockResolvedValue([mockDeviceToken]);
     mockNotificationLogRepo.find.mockResolvedValue([]);
+    mockAppRepo.findOne.mockResolvedValue({ ...mockApp });
+    mockRedisClient.incr.mockResolvedValue(1);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -93,6 +119,8 @@ describe('PushDeliveryService', () => {
         { provide: getRepositoryToken(NotificationLog), useValue: mockNotificationLogRepo },
         { provide: DataSource, useValue: mockDataSource },
         { provide: WebPushService, useValue: mockWebPushService },
+        { provide: RedisService, useValue: mockRedisService },
+        { provide: getQueueToken(QueueNames.PUSH), useValue: mockPushQueue },
       ],
     }).compile();
 
@@ -220,11 +248,13 @@ describe('PushDeliveryService', () => {
     });
   });
 
-  it('skips devices that already have a SENT or DELIVERED log (job retry)', async () => {
+  it('skips devices that already have a SENT, DELIVERED or SKIPPED log (job retry)', async () => {
     mockNotificationLogRepo.find.mockResolvedValueOnce([{ device_token_id: 1 }]);
     const res = await service.executePushDelivery(1, 10);
     expect(res).toEqual({ sent: 0, failed: 0 });
     expect(mockWebPushService.sendNotification).not.toHaveBeenCalled();
+    const [{ where }] = mockNotificationLogRepo.find.mock.calls[0];
+    expect(where.status.value).toEqual(['SENT', 'DELIVERED', 'SKIPPED']);
   });
 
   it.each([410, 404])(
@@ -259,5 +289,266 @@ describe('PushDeliveryService', () => {
       50,
       expect.objectContaining({ error_message: 'PERMANENT_ERROR: Bad payload' })
     );
+  });
+
+  describe('SDK 1.2 delivery rules', () => {
+    const notificationWith = (extra: Record<string, unknown>) =>
+      mockNotificationRepo.findOne.mockResolvedValueOnce({ ...mockNotification, ...extra });
+
+    it('skips the whole job when the notification was cancelled', async () => {
+      notificationWith({ cancelled_at: new Date() });
+      const res = await service.executePushDelivery(1, 10);
+      expect(res).toEqual({ sent: 0, failed: 0 });
+      expect(mockNotificationRepo.update).not.toHaveBeenCalled();
+      expect(mockDeviceRepo.createQueryBuilder).not.toHaveBeenCalled();
+      expect(mockWebPushService.sendNotification).not.toHaveBeenCalled();
+    });
+
+    it('skips a cancelled notification even for a deferred re-queue', async () => {
+      notificationWith({ cancelled_at: new Date(), dispatched_at: new Date() });
+      const res = await service.executePushDelivery(1, 10, undefined, false, [1], true);
+      expect(res).toEqual({ sent: 0, failed: 0 });
+      expect(mockWebPushService.sendNotification).not.toHaveBeenCalled();
+    });
+
+    it('filters devices by target topics with an EXISTS clause', async () => {
+      notificationWith({ target_topics: JSON.stringify(['news', 'sports']) });
+      await service.executePushDelivery(1, 10);
+      expect(deviceQb.andWhere).toHaveBeenCalledWith(
+        'EXISTS (SELECT 1 FROM device_topics t WHERE t.device_token_id = dt.id AND t.topic IN (:...targetTopics))',
+        { targetTopics: ['news', 'sports'] }
+      );
+    });
+
+    it('filters devices by every property with parameterised keys', async () => {
+      notificationWith({
+        target_properties: JSON.stringify({ plan: ['pro', 'team'], beta: true, 'x"; DROP': 1 }),
+      });
+      await service.executePushDelivery(1, 10);
+      expect(deviceQb.andWhere).toHaveBeenCalledWith(
+        '(dt.properties ->> :propKey0) IN (:...propValues0)',
+        { propKey0: 'plan', propValues0: ['pro', 'team'] }
+      );
+      expect(deviceQb.andWhere).toHaveBeenCalledWith(
+        '(dt.properties ->> :propKey1) IN (:...propValues1)',
+        { propKey1: 'beta', propValues1: ['true'] }
+      );
+      expect(deviceQb.andWhere).toHaveBeenCalledWith(
+        '(dt.properties ->> :propKey2) IN (:...propValues2)',
+        { propKey2: 'x"; DROP', propValues2: ['1'] }
+      );
+      const sql = deviceQb.andWhere.mock.calls.map(([clause]) => clause).join(' ');
+      expect(sql).not.toContain('DROP');
+    });
+
+    it('matches nothing for an empty property value list', async () => {
+      notificationWith({ target_properties: JSON.stringify({ plan: [] }) });
+      await service.executePushDelivery(1, 10);
+      expect(deviceQb.andWhere).toHaveBeenCalledWith('1 = 0');
+    });
+
+    it('adds no topic or property clause when the notification has none', async () => {
+      await service.executePushDelivery(1, 10);
+      const clauses = deviceQb.andWhere.mock.calls.map(([clause]) => clause);
+      expect(clauses).toEqual(['dt.is_active = true']);
+    });
+
+    it('logs SKIPPED DEVICE_MUTED for a muted device and does not send', async () => {
+      deviceQb.getMany.mockResolvedValueOnce([
+        { ...mockDeviceToken, muted_until: new Date(Date.now() + 60 * 60 * 1000) },
+      ]);
+      const res = await service.executePushDelivery(1, 10);
+      expect(res).toEqual({ sent: 0, failed: 0, skipped: 1 });
+      expect(mockNotificationLogRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          notification_id: 1,
+          device_token_id: 1,
+          status: 'SKIPPED',
+          error_message: 'DEVICE_MUTED',
+        })
+      );
+      expect(mockWebPushService.sendNotification).not.toHaveBeenCalled();
+    });
+
+    it('sends to a device whose mute has expired', async () => {
+      deviceQb.getMany.mockResolvedValueOnce([
+        { ...mockDeviceToken, muted_until: new Date(Date.now() - 1000) },
+      ]);
+      const res = await service.executePushDelivery(1, 10);
+      expect(res).toEqual({ sent: 1, failed: 0 });
+    });
+
+    describe('quiet hours', () => {
+      beforeEach(() => {
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+        // 23:30 UTC = 05:00 IST next day, 18:30 New York
+        jest.setSystemTime(new Date('2026-12-24T23:30:00Z'));
+        mockAppRepo.findOne.mockResolvedValue({
+          ...mockApp,
+          quiet_hours_start: '22:00',
+          quiet_hours_end: '07:00',
+        });
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      const device = (id: number, timezone: string) => ({
+        ...mockDeviceToken,
+        id,
+        timezone,
+        subscription_json: JSON.stringify({ endpoint: `https://push.example.com/${id}`, keys: {} }),
+      });
+
+      it('defers devices inside quiet hours, grouped by end instant, without logging them', async () => {
+        deviceQb.getMany.mockResolvedValueOnce([
+          device(1, 'UTC'),
+          device(2, 'Asia/Kolkata'),
+          device(3, 'America/New_York'),
+          device(4, 'Etc/UTC'),
+        ]);
+
+        const res = await service.executePushDelivery(1, 10);
+
+        expect(res).toEqual({ sent: 1, failed: 0, deferred: 3 });
+        expect(mockWebPushService.sendNotification).toHaveBeenCalledTimes(1);
+        const loggedDevices = mockNotificationLogRepo.create.mock.calls.map(
+          ([dto]) => dto.device_token_id
+        );
+        expect(loggedDevices).toEqual([3]);
+
+        const utcEnd = new Date('2026-12-25T07:00:00Z').getTime();
+        const istEnd = new Date('2026-12-25T01:30:00Z').getTime();
+        expect(mockPushQueue.add).toHaveBeenCalledTimes(2);
+        expect(mockPushQueue.add).toHaveBeenCalledWith(
+          'deliver-push',
+          { notificationId: 1, appId: 10, targetDeviceIds: [1, 4], deferred: true },
+          { delay: utcEnd - Date.now(), jobId: `deferred-push-1-${utcEnd}` }
+        );
+        expect(mockPushQueue.add).toHaveBeenCalledWith(
+          'deliver-push',
+          { notificationId: 1, appId: 10, targetDeviceIds: [2], deferred: true },
+          { delay: istEnd - Date.now(), jobId: `deferred-push-1-${istEnd}` }
+        );
+      });
+
+      it('lets high-urgency pushes bypass quiet hours and the frequency cap', async () => {
+        notificationWith({ options_json: JSON.stringify({ urgency: 'high' }) });
+        const res = await service.executePushDelivery(1, 10);
+        expect(res).toEqual({ sent: 1, failed: 0 });
+        expect(mockPushQueue.add).not.toHaveBeenCalled();
+        expect(mockAppRepo.findOne).not.toHaveBeenCalled();
+        expect(mockRedisClient.incr).not.toHaveBeenCalled();
+      });
+
+      it('delivers a deferred re-queue even though the push was already dispatched', async () => {
+        notificationWith({ scheduled_at: new Date(), dispatched_at: new Date() });
+        const res = await service.executePushDelivery(1, 10, undefined, false, [1], true);
+        expect(res).toEqual({ sent: 1, failed: 0 });
+        expect(mockPushQueue.add).not.toHaveBeenCalled();
+        expect(deviceQb.andWhere).toHaveBeenCalledWith('dt.id IN (:...targetDeviceIds)', {
+          targetDeviceIds: [1],
+        });
+      });
+
+      it('applies a muted check before quiet hours', async () => {
+        deviceQb.getMany.mockResolvedValueOnce([
+          { ...device(1, 'UTC'), muted_until: new Date(Date.now() + 60_000) },
+        ]);
+        const res = await service.executePushDelivery(1, 10);
+        expect(res).toEqual({ sent: 0, failed: 0, skipped: 1 });
+        expect(mockPushQueue.add).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('frequency cap', () => {
+      beforeEach(() => {
+        mockAppRepo.findOne.mockResolvedValue({ ...mockApp, frequency_cap_per_day: 2 });
+      });
+
+      it('counts the push on the device local-day key with a 48 h expiry', async () => {
+        mockRedisClient.incr.mockResolvedValueOnce(1);
+        const res = await service.executePushDelivery(1, 10);
+        expect(res).toEqual({ sent: 1, failed: 0 });
+        expect(mockRedisClient.incr).toHaveBeenCalledWith(
+          expect.stringMatching(/^push:fcap:1:\d{4}-\d{2}-\d{2}$/)
+        );
+        expect(mockRedisClient.expire).toHaveBeenCalledWith(expect.any(String), 172800);
+      });
+
+      it('sends while under the cap without resetting the expiry', async () => {
+        mockRedisClient.incr.mockResolvedValueOnce(2);
+        const res = await service.executePushDelivery(1, 10);
+        expect(res).toEqual({ sent: 1, failed: 0 });
+        expect(mockRedisClient.expire).not.toHaveBeenCalled();
+      });
+
+      it('logs SKIPPED FREQUENCY_CAPPED once over the cap', async () => {
+        mockRedisClient.incr.mockResolvedValueOnce(3);
+        const res = await service.executePushDelivery(1, 10);
+        expect(res).toEqual({ sent: 0, failed: 0, skipped: 1 });
+        expect(mockNotificationLogRepo.save).toHaveBeenCalledWith(
+          expect.objectContaining({ status: 'SKIPPED', error_message: 'FREQUENCY_CAPPED' })
+        );
+        expect(mockWebPushService.sendNotification).not.toHaveBeenCalled();
+      });
+
+      it('fails open when Redis is unavailable', async () => {
+        mockRedisClient.incr.mockRejectedValueOnce(new Error('redis down'));
+        const res = await service.executePushDelivery(1, 10);
+        expect(res).toEqual({ sent: 1, failed: 0 });
+      });
+
+      it('does not count against the cap when no cap is set', async () => {
+        mockAppRepo.findOne.mockResolvedValue({ ...mockApp });
+        await service.executePushDelivery(1, 10);
+        expect(mockRedisClient.incr).not.toHaveBeenCalled();
+      });
+    });
+
+    it('passes the stored delivery options to web-push', async () => {
+      notificationWith({
+        options_json: JSON.stringify({ ttl: 3600, urgency: 'low', collapseKey: 'score' }),
+      });
+      await service.executePushDelivery(1, 10);
+      const [, , options] = mockWebPushService.sendNotification.mock.calls[0];
+      expect(options).toEqual({ TTL: 3600, urgency: 'low', topic: 'score' });
+    });
+
+    it('sends no transport options when none are stored', async () => {
+      await service.executePushDelivery(1, 10);
+      const [, , options] = mockWebPushService.sendNotification.mock.calls[0];
+      expect(options).toEqual({});
+    });
+
+    it('keeps rich payload fields and injects notificationLogId', async () => {
+      notificationWith({
+        payload_json: JSON.stringify({
+          title: 'Rich',
+          body: 'Body',
+          image: 'https://cdn.example.com/a.png',
+          actions: [{ action: 'open', title: 'Open' }],
+        }),
+      });
+      await service.executePushDelivery(1, 10);
+      const [, payload] = mockWebPushService.sendNotification.mock.calls[0];
+      expect(JSON.parse(payload)).toEqual({
+        title: 'Rich',
+        body: 'Body',
+        image: 'https://cdn.example.com/a.png',
+        actions: [{ action: 'open', title: 'Open' }],
+        notificationLogId: 50,
+      });
+    });
+  });
+
+  describe('toWebPushOptions', () => {
+    it('maps ttl, urgency and collapseKey and drops invalid values', () => {
+      expect(toWebPushOptions(null)).toEqual({});
+      expect(toWebPushOptions({ ttl: 0 })).toEqual({ TTL: 0 });
+      expect(toWebPushOptions({ ttl: -5, urgency: 'high' })).toEqual({ urgency: 'high' });
+      expect(toWebPushOptions({ collapseKey: 'k' })).toEqual({ topic: 'k' });
+    });
   });
 });

@@ -45,6 +45,25 @@ export const SdkPackage: React.FC = () => (
           ),
         },
         {
+          name: 'isSupported',
+          type: 'function',
+          children: (
+            <>
+              Whether this browser can receive web push (1.2). See{' '}
+              <DocLink to="sub-support">support and permission</DocLink>.
+            </>
+          ),
+        },
+        {
+          name: 'getInstallState',
+          type: 'function',
+          children: (
+            <>
+              iOS Home Screen detection (1.2). See <DocLink to="ui-ios">iOS install guide</DocLink>.
+            </>
+          ),
+        },
+        {
           name: 'initServerClient',
           type: 'function',
           children: (
@@ -84,11 +103,22 @@ export const SdkPackage: React.FC = () => (
           children: 'The subscription shape sent to the API: endpoint plus p256dh and auth keys.',
         },
         {
-          name: 'vibe-message init',
+          name: 'vibe-message/react',
+          type: 'subpath',
+          children: (
+            <>
+              Provider, hooks and components (1.2). See{' '}
+              <DocLink to="react-bindings">React bindings</DocLink>.
+            </>
+          ),
+        },
+        {
+          name: 'vibe-message init | test | doctor',
           type: 'CLI',
           children: (
             <>
-              Writes <M>push-sw.js</M>. See <DocLink to="sw-generate">generate the file</DocLink>.
+              Writes <M>push-sw.js</M>, sends a test push, checks your setup. See{' '}
+              <DocLink to="cli">CLI</DocLink>.
             </>
           ),
         },
@@ -96,9 +126,9 @@ export const SdkPackage: React.FC = () => (
     />
     <Prose>
       <p>
-        The callback payload types are not exported. TypeScript infers them inside{' '}
-        <code>onMessage</code> and friends; if you need a named type, use{' '}
-        <code>{'Parameters<Parameters<NotificationClient["onMessage"]>[0]>[0]'}</code>.
+        Since 1.2 every public type is exported too, including <code>NotificationPayload</code>,{' '}
+        <code>NotificationClickEvent</code>, <code>SendOptions</code>, <code>SendResult</code>,{' '}
+        <code>NotificationStatus</code> and <code>InboxItem</code>.
       </p>
     </Prose>
 
@@ -111,7 +141,9 @@ export const SdkPackage: React.FC = () => (
         { name: 'dist/index.js', children: 'CommonJS build (main). Used by require().' },
         { name: 'dist/index.esm.js', children: 'ES module build (module). Used by bundlers.' },
         { name: 'dist/index.d.ts', children: 'TypeScript declarations.' },
-        { name: 'bin/vibe-message.js', children: 'The init CLI.' },
+        { name: 'dist/react/*', children: 'The vibe-message/react subpath (1.2).' },
+        { name: 'bin/vibe-message.js', children: 'The CLI (init, test, doctor).' },
+        { name: 'bin/sw-template.js', children: 'The service worker template.' },
       ]}
     />
     <Prose>
@@ -132,10 +164,10 @@ export const SdkPackage: React.FC = () => (
     <DocHeading id="sdk-versions" />
     <Prose>
       <p>
-        The SDK talks to five public routes (<DocLink to="rest-api">REST API</DocLink>) whose paths
-        and bodies never change, so older SDK versions keep working against newer servers, and one
-        SDK version works with both the hosted service and self-hosted installs. Check the npm page
-        for the latest version.
+        The SDK talks to public routes (<DocLink to="rest-api">REST API</DocLink>) whose paths and
+        bodies never change, so older SDK versions keep working against newer servers, and one SDK
+        version works with both the hosted service and self-hosted installs. Check the npm page for
+        the latest version.
       </p>
     </Prose>
     <CodeBlock
@@ -146,8 +178,8 @@ export const SdkPackage: React.FC = () => (
     />
     <Callout title="Regenerate the service worker after upgrading">
       The service worker template ships inside the package. After an upgrade, run{' '}
-      <M>npx vibe-message init</M> again (it overwrites <M>push-sw.js</M>) and re-apply any changes
-      you made to it.
+      <M>npx vibe-message init --force</M> again and re-apply any changes you made to it. See{' '}
+      <DocLink to="upgrading">upgrading from 1.1</DocLink>.
     </Callout>
   </DocSection>
 );

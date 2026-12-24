@@ -82,10 +82,9 @@ export const Payload: React.FC = () => (
           type: 'string',
           children: (
             <>
-              URL of a large image (about 2:1). The API and service worker pass it through, but the
-              server SDK’s <M>NotificationData</M> type doesn’t declare it and the dashboard
-              composer has no field for it. In TypeScript, build the object first and pass the
-              variable, or send it with the REST API.
+              URL of a large image (about 2:1). Declared on <M>NotificationData</M> since SDK 1.2.
+              Action buttons, badge, tag and the other rich fields are described in{' '}
+              <DocLink to="rich">rich notifications</DocLink>.
             </>
           ),
         },

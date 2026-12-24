@@ -11,7 +11,11 @@ Agents and contributors: read [`AGENTS.md`](./AGENTS.md) for the architecture ru
 - **Apps and credentials**: public app id, public key (browser SDK) and secret key (server SDK), secret rotation, activation toggle.
 - **Web push over VAPID**: device registration through the SDK, targeting by your own external user ids or broadcast, silent data pushes, automatic cleanup of expired subscriptions.
 - **Scheduling**: one-off scheduled pushes, plus drip campaigns whose steps fire at a local time in each device's own timezone.
-- **Visibility**: notification history, per-device delivery logs (`SENT`, `FAILED`, `DELIVERED` reported back by the service worker), payload preview.
+- **Visibility**: notification history, per-device delivery logs (`SENT`, `FAILED`, `DELIVERED` reported back by the service worker), payload preview, per-notification stats including clicks and dismissals.
+- **Targeting (SDK 1.2)**: topics, device properties and per-device mute, combined with user ids; batch sends (`sendEach`), notification status and cancelling scheduled pushes.
+- **Rich notifications and delivery control (SDK 1.2)**: action buttons, badge, tag/renotify and other rich fields; TTL, urgency and collapse keys; idempotent sends; per-app quiet hours (in each device's time zone) and daily frequency caps.
+- **In-app inbox (SDK 1.2)**: per-user notification list secured by a server-made user hash.
+- **SDK widgets (SDK 1.2)**: soft-ask permission prompt, preference center, foreground toasts, iOS install guide, React bindings (`vibe-message/react`) and the `init` / `test` / `doctor` CLI.
 - **Encryption**: SDK payloads are AES-encrypted in transit with the app's keys; stored notification payloads are encrypted at rest.
 - **Teams**: share an app with other users as `moderator` or `viewer`.
 - **HTTP cron jobs**: scheduled HTTP calls with timezone, timeout, retries, run-now, logs and failure alerts.

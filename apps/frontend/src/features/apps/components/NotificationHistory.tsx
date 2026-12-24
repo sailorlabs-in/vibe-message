@@ -10,7 +10,9 @@ import {
   RiCloseCircleLine,
 } from '@remixicon/react';
 import {
+  getApiErrorCode,
   getApiErrorMessage,
+  useCancelNotificationMutation,
   useClearAppNotificationsMutation,
   useDeleteNotificationMutation,
   useGetAppQuery,
@@ -42,6 +44,7 @@ import { cn } from '@/utils/cn';
 import { PayloadPreviewModal } from './PayloadPreviewModal';
 import { HistoryDetail, audienceLabel, type HistoryNotification } from './HistoryDetail';
 import { formatPushDateTime, readStoredPayload, readTargets, relativeTime } from './PushUtils';
+import { RowStats } from './HistoryStats';
 
 interface NotificationHistoryProps {
   appId: string;
@@ -104,6 +107,9 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
 
   const [deleteNotification, { isLoading: deleting }] = useDeleteNotificationMutation();
   const [clearNotifications, { isLoading: clearing }] = useClearAppNotificationsMutation();
+  const [cancelNotification, { isLoading: cancelling }] = useCancelNotificationMutation();
+  const [toCancel, setToCancel] = useState<HistoryNotification | null>(null);
+  const [cancelOpen, setCancelOpen] = useState(false);
 
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
@@ -214,6 +220,31 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
     setDeleteOpen(true);
   };
 
+  const askCancel = (n: HistoryNotification) => {
+    setDetailOpen(false);
+    setToCancel(n);
+    setCancelOpen(true);
+  };
+
+  const handleCancel = async () => {
+    if (!toCancel || cancelling) {
+      return;
+    }
+    try {
+      // Optimistic: the row is labelled cancelled at once; the list then refetches.
+      await cancelNotification({ appId, notificationId: toCancel.id }).unwrap();
+      toast.success('Scheduled notification cancelled');
+      setCancelOpen(false);
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Failed to cancel the scheduled notification.'));
+      if (getApiErrorCode(error) === 'notification.not-cancellable') {
+        // It went out (or was cancelled elsewhere) meanwhile: show the current state.
+        setCancelOpen(false);
+        void list.refetch();
+      }
+    }
+  };
+
   /** Row positions captured before a removal, replayed as a FLIP slide after it. */
   const flipFrom = useRef<Map<string, number> | null>(null);
 
@@ -296,21 +327,14 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
     try {
       // Optimistic: the row leaves the cache now and comes back if the call fails.
       await deleteNotification({ appId, notificationId: id }).unwrap();
-      toast.success(isScheduled ? 'Scheduled notification cancelled' : 'Notification deleted');
+      toast.success('Notification deleted');
       if (detail?.id === id) {
         setDetailOpen(false);
       }
       setDeleteOpen(false);
     } catch (error) {
       flipFrom.current = null;
-      toast.error(
-        getApiErrorMessage(
-          error,
-          isScheduled
-            ? 'Failed to cancel the scheduled notification.'
-            : 'Failed to delete the notification.'
-        )
-      );
+      toast.error(getApiErrorMessage(error, 'Failed to delete the notification.'));
     }
   };
 
@@ -548,7 +572,10 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
               <tr>
                 <TH>Notification</TH>
                 <TH className="hidden md:table-cell">Audience</TH>
-                <TH className="hidden sm:table-cell">Type</TH>
+                {!isScheduled && <TH className="hidden sm:table-cell">Delivery</TH>}
+                <TH className={isScheduled ? 'hidden sm:table-cell' : 'hidden lg:table-cell'}>
+                  Type
+                </TH>
                 <TH>{isScheduled ? 'Scheduled for' : 'Sent'}</TH>
                 <TH className="text-right">
                   <span className="sr-only">Actions</span>
@@ -559,6 +586,7 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
               {rows.map((n) => {
                 const p = summaries.get(n.id);
                 const when = isScheduled && n.scheduled_at ? n.scheduled_at : n.created_at;
+                const cancelled = !!n.cancelled_at;
                 return (
                   <TR
                     key={n.id}
@@ -592,6 +620,7 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
                                 </span>
                               )}
                             </p>
+                            {cancelled && <Badge className="shrink-0">Cancelled</Badge>}
                             {fresh.has(n.id) && (
                               <span data-new-badge={n.id} className="inline-flex shrink-0">
                                 <Badge tone="primary">New</Badge>
@@ -607,7 +636,16 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
                     <TD className="hidden max-w-[14rem] truncate text-xs text-ink-soft md:table-cell">
                       {audienceLabel(n.target_user_ids)}
                     </TD>
-                    <TD className="hidden sm:table-cell">
+                    {!isScheduled && (
+                      <TD className="hidden sm:table-cell">
+                        {cancelled ? (
+                          <span className="text-xs text-ink-muted">Not sent</span>
+                        ) : (
+                          <RowStats stats={n.stats} />
+                        )}
+                      </TD>
+                    )}
+                    <TD className={isScheduled ? 'hidden sm:table-cell' : 'hidden lg:table-cell'}>
                       {n.is_silent ? <Badge>Data-only</Badge> : <Badge>Visible</Badge>}
                     </TD>
                     <TD className="whitespace-nowrap">
@@ -615,7 +653,9 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
                       <p
                         className={cn(
                           'text-xs',
-                          isScheduled ? 'font-semibold text-signal-ink' : 'text-ink-muted'
+                          isScheduled && !cancelled
+                            ? 'font-semibold text-signal-ink'
+                            : 'text-ink-muted'
                         )}
                       >
                         {relativeTime(when)}
@@ -630,11 +670,18 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
                         <IconButton label="View payload" size="sm" onClick={() => openPreview(n)}>
                           <RiCodeSSlashLine size={16} />
                         </IconButton>
+                        {!isViewer && isScheduled && !cancelled && (
+                          <IconButton
+                            label="Cancel scheduled notification"
+                            size="sm"
+                            onClick={() => askCancel(n)}
+                          >
+                            <RiCloseCircleLine size={16} />
+                          </IconButton>
+                        )}
                         {!isViewer && (
                           <IconButton
-                            label={
-                              isScheduled ? 'Cancel scheduled notification' : 'Delete notification'
-                            }
+                            label="Delete notification"
                             size="sm"
                             tone="danger"
                             onClick={() => askDelete(n)}
@@ -688,6 +735,7 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
         isScheduled={isScheduled}
         canDelete={!isViewer}
         onDelete={askDelete}
+        onCancel={askCancel}
         onViewPayload={openPreview}
       />
 
@@ -715,13 +763,23 @@ export const NotificationHistory: React.FC<NotificationHistoryProps> = ({
         onClose={() => setDeleteOpen(false)}
         onConfirm={handleDelete}
         loading={deleting || exiting}
-        title={isScheduled ? 'Cancel scheduled notification?' : 'Delete notification?'}
+        title="Delete notification?"
         description={
           isScheduled
             ? `Notification #${toDelete?.id ?? ''} will be deleted and will not be sent to any devices.`
             : `Notification #${toDelete?.id ?? ''} and its delivery logs will be deleted. Devices that already received it keep it.`
         }
-        confirmLabel={isScheduled ? 'Cancel notification' : 'Delete notification'}
+        confirmLabel="Delete notification"
+      />
+
+      <ConfirmDialog
+        open={cancelOpen}
+        onClose={() => setCancelOpen(false)}
+        onConfirm={handleCancel}
+        loading={cancelling}
+        title="Cancel scheduled notification?"
+        description={`Notification #${toCancel?.id ?? ''} will not be sent. It stays in this list, labelled cancelled, until you delete it.`}
+        confirmLabel="Cancel notification"
       />
     </section>
   );

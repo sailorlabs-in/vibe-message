@@ -41,6 +41,7 @@ export const TAG_TYPES = [
   'AppList',
   'Members',
   'Subscribers',
+  'Topics',
   'Notifications',
   'NotificationLogs',
   'NotificationPayload',

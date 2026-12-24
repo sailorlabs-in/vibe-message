@@ -63,7 +63,27 @@ export interface SendResult {
   deliveredInMs?: number;
 }
 
-export type StepKey = 'permission' | 'register' | 'send';
+export type StepKey = 'permission' | 'register' | 'send' | 'prefs';
+
+/** One onNotificationClick event (SDK 1.2 service worker). */
+export interface ClickEntry {
+  id: number;
+  at: number;
+  /** Action button id, or undefined when the notification itself was clicked. */
+  action?: string;
+  url: string;
+  title: string;
+}
+
+export type DemoUrgency = 'normal' | 'high' | 'low';
+
+/** SDK 1.2 options the send step can add to a push. */
+export interface SendExtras {
+  /** Send to devices following this topic instead of a user id ('' = off). */
+  topic: string;
+  withActions: boolean;
+  urgency: DemoUrgency;
+}
 
 /** A raw SDK or browser error message, kept per step. */
 export type StepErrors = Partial<Record<StepKey, string>>;

@@ -4,7 +4,8 @@ import { cn } from '@/utils/cn';
 /**
  * Brand mark, redrawn flat from the original logo: a speech bubble carrying a paper
  * plane, signal waves on the left and the unread badge on the top right.
- * The bubble uses the primary colour, so self-hosted installs turn it teal automatically.
+ * The bubble uses `--c-brand` (a deeper shade of the primary), so self-hosted installs turn it
+ * teal automatically. Same drawing as `public/logo.svg` and the email logo PNGs.
  * `tone="light"` is for dark backgrounds (the app rail): only the badge ring changes.
  */
 export const LogoMark: React.FC<{ size?: number; tone?: 'auto' | 'light'; className?: string }> = ({
@@ -37,11 +38,13 @@ export const LogoMark: React.FC<{ size?: number; tone?: 'auto' | 'light'; classN
     {/* bubble with tail */}
     <path
       d="M14 6.5h9a6 6 0 0 1 6 6v4.6a6 6 0 0 1-6 6h-7.3l-4.5 4.1c-.55.5-1.4.1-1.4-.64V22.7A6 6 0 0 1 8 17.1v-4.6a6 6 0 0 1 6-6Z"
-      className="fill-[rgb(var(--c-primary))]"
+      className="fill-[rgb(var(--c-brand))]"
     />
     {/* paper plane */}
-    <path d="M12.6 14.9 24.4 10.3l-3.8 10.4-2.5-4z" fill="#fff" />
-    <path d="M18.1 16.7 24.4 10.3l-5.2 7.9z" fill="#fff" fillOpacity="0.62" />
+    {/* paper plane: left wing, shaded right wing, keel */}
+    <path d="M24.8 9.2 12.2 14.1l4.9 1.9z" fill="#fff" />
+    <path d="M24.8 9.2 17.1 16l1.6 4.9z" fill="#fff" fillOpacity="0.72" />
+    <path d="M17.1 16v3.6l1.6-1.5z" fill="#fff" fillOpacity="0.5" />
     {/* unread badge */}
     <circle
       cx="27.4"

@@ -22,7 +22,7 @@ Audience: developers (indie, students, small teams) integrating push into their 
 | `shadow-pop` (menus, modals, toasts), `shadow-notif` (notification cards)                                    | the only shadows                                                                           |
 | `max-w-page` (76rem), `max-w-prose` (42rem)                                                                  | content widths                                                                             |
 
-**Emails** (worker `assets/templates`) mirror the light tokens as hex in `apps/worker-service/src/app/email/constants/mail-theme.constants.ts`, cobalt for cloud and teal for self-hosted. Change both places together. The email logo is `apps/worker-service/src/assets/email/logo.png` / `logo-self-hosted.png`, rendered from `public/logo.svg` (email clients don't show SVG) and attached to each mail inline (`cid:`), so it needs no hosting.
+**Emails** (worker `assets/templates`) mirror the light tokens as hex in `apps/worker-service/src/app/email/constants/mail-theme.constants.ts`, cobalt for cloud and teal for self-hosted. Change both places together. The logo bubble uses its own `--c-brand` variable (a deeper shade of the primary: `#1F3DB0` cloud, `#0B685D` self-hosted), never `--c-primary`. The email logo is `apps/worker-service/src/assets/email/logo.png` / `logo-self-hosted.png`, rendered from `public/logo.svg` (email clients don't show SVG) and attached to each mail inline (`cid:`), so it needs no hosting.
 
 Never hard-code hex colours in features. Exceptions: `CodeBlock` (always dark), the landing hero's device frames. Never use the old `theme-*` classes. They are gone.
 

@@ -16,6 +16,13 @@ interface Rule {
  */
 const RULES: Rule[] = [
   {
+    test: /cannot (post|get) |\b404\b/i,
+    help: {
+      title: 'This gateway does not have this feature yet',
+      fix: 'Topics, mute, actions and the other SDK 1.2 features need a gateway on Vibe Message 1.2 or later. Update the server, or keep to the basic steps.',
+    },
+  },
+  {
     test: /permission|denied|blocked/i,
     help: {
       title: 'Notifications are blocked for this site',
@@ -78,6 +85,10 @@ const FALLBACK: Record<StepKey, ErrorHelp> = {
   send: {
     title: 'The notification was not sent',
     fix: 'Check the App ID and secret key in step 1, and that the gateway and worker are running.',
+  },
+  prefs: {
+    title: 'The preference change did not go through',
+    fix: 'Register this browser in step 3 first, then try again. Older gateways do not support topics or mute.',
   },
 };
 

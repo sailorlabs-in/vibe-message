@@ -8,6 +8,7 @@ import { ConnectStep } from './connect-step';
 import { DevicePanel } from './device-panel';
 import { NotificationCard } from './notification-card';
 import { PermissionStep } from './permission-step';
+import { PreferencesStep } from './preferences-step';
 import { RegisterStep } from './register-step';
 import { SendStep } from './send-step';
 
@@ -40,7 +41,7 @@ const TOAST_STYLE = {
     '0 12px 32px -12px rgb(var(--c-shadow) / 0.28), 0 2px 6px -2px rgb(var(--c-shadow) / 0.12)',
 };
 
-/** The interactive part of the page: the four steps and the live device panel. */
+/** The interactive part of the page: the five steps and the live device panel. */
 export function PushDemo() {
   const demo = usePushDemo({ onForegroundMessage: showForegroundToast });
 
@@ -62,6 +63,11 @@ export function PushDemo() {
             requesting={demo.requestingPermission}
             error={demo.errors.permission}
             onRequest={demo.requestPermission}
+            installState={demo.installState}
+            softAsking={demo.softAsking}
+            canSoftAsk={Boolean(demo.config.appId && demo.config.publicKey)}
+            onSoftAsk={demo.softAsk}
+            onShowInstallGuide={demo.showInstallGuide}
           />
           <RegisterStep
             config={demo.config}
@@ -83,6 +89,21 @@ export function PushDemo() {
             lastSend={demo.lastSend}
             error={demo.errors.send}
             onSend={demo.send}
+          />
+          <PreferencesStep
+            isRegistered={demo.isRegistered}
+            topics={demo.topics}
+            mutedUntil={demo.mutedUntil}
+            busy={demo.prefsBusy}
+            clicks={demo.clicks}
+            sdkToasts={demo.sdkToasts}
+            toastsNeedReRegister={demo.toastsNeedReRegister}
+            error={demo.errors.prefs}
+            onToggleTopic={demo.toggleTopic}
+            onPause={demo.pause}
+            onReloadTopics={() => demo.loadPreferences()}
+            onToggleToasts={demo.setSdkToasts}
+            onClearClicks={demo.clearClicks}
           />
         </ol>
 
