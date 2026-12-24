@@ -15,7 +15,7 @@ export const LogoMark: React.FC<{ size?: number; tone?: 'auto' | 'light'; classN
   <svg
     width={size}
     height={size}
-    viewBox="0 0 32 32"
+    viewBox="-1.25 -2.6 34 34"
     aria-hidden
     className={cn('shrink-0', className)}
   >

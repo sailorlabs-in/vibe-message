@@ -1,0 +1,36 @@
+<%#
+  Shared email shell, part 2: closes the body, card footnote and the page footer.
+  Include with: { footnote } (optional, plain text).
+-%>
+<% const t = theme; -%>
+                  </td>
+                </tr>
+                <!-- Card footnote -->
+                <tr>
+                  <td class="vm-pad" style="padding:20px 36px 24px; border-top:1px solid <%= t.line %>;">
+                    <% if (locals.footnote) { %>
+                    <p style="margin:0; color:<%= t.inkMuted %>; font-size:13px; line-height:20px;"><%= footnote %></p>
+                    <% } %>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Page footer -->
+          <tr>
+            <td style="padding:20px 4px 0; color:<%= t.inkMuted %>; font-size:12px; line-height:19px;">
+              <% if (brand.isSelfHosted) { %>
+              <p style="margin:0;">Sent by the self-hosted <%= brand.name %> install at <a href="<%= brand.siteUrl %>" style="color:<%= t.inkSoft %>; text-decoration:underline;"><%= brand.siteHost %></a>.</p>
+              <% } else { %>
+              <p style="margin:0;"><%= brand.name %> delivers web push notifications for developers. <a href="<%= brand.siteUrl %>" style="color:<%= t.inkSoft %>; text-decoration:underline;"><%= brand.siteHost %></a></p>
+              <% } %>
+              <p style="margin:6px 0 0;">&copy; <%= brand.year %> <%= brand.name %>. All rights reserved.</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

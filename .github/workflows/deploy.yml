@@ -27,10 +27,11 @@ jobs:
           NX_NO_CLOUD: 'true'
         run: npm run lint:all
 
-      - name: Run all E2E tests (non-blocking)
+      - name: Run all E2E tests with coverage (non-blocking)
         continue-on-error: true
         env:
           HOST_ROOT: /home/umangsailor/vibe-message
+          FORCE_COLOR: '0'
         run: |
           if [ -f "$HOST_ROOT/.env.test" ]; then
             cp "$HOST_ROOT/.env.test" ./.env.test
@@ -38,7 +39,24 @@ jobs:
           else
             echo "No host .env.test found; using .env.test.example defaults."
           fi
-          npm run test:e2e:fast
+          rm -rf ./coverage/e2e
+          npm run test:e2e:coverage
+
+      # Thresholds live in jest.e2e.config.js (coverageThreshold.global).
+      # The table also appears on the run's summary page.
+      - name: Check E2E coverage (non-blocking)
+        if: always()
+        continue-on-error: true
+        run: npm run test:e2e:coverage:check
+
+      - name: Upload E2E coverage report
+        if: always() && hashFiles('coverage/e2e/lcov-report/index.html') != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-coverage-${{ github.sha }}
+          path: coverage/e2e/
+          retention-days: 14
 
       - name: Load and check secrets (GitHub Secrets first, local .env fallback)
         env:
@@ -233,4 +251,6 @@ jobs:
 
       - name: Clean up temporary environment files
         if: always()
-        run: rm -f ./.env ./.env.test ./apps/frontend/.env ./apps/notification-demo/.env
+        run: |
+          rm -f ./.env ./.env.test ./apps/frontend/.env ./apps/notification-demo/.env
+          rm -rf ./coverage

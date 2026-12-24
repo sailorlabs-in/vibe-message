@@ -154,7 +154,7 @@ const MarketingHeader: React.FC = () => {
       )}
       <div className="relative mx-auto max-w-page">
         <div className={pill}>
-          <Link to="/" aria-label="Vibe Message home" className="shrink-0">
+          <Link to="/" aria-label="Vibe Message home" className="shrink-0 flex items-center">
             <Logo />
           </Link>
           <nav aria-label="Main" className="hidden items-center gap-0.5 lg:flex">
