@@ -20,29 +20,42 @@ interface ServerInitOptions {
   baseUrl?: string; // default '${CLOUD_API}'
 }
 
-interface NotificationData {
+interface NotificationData<TData = Record<string, any>> {
   title?: string;        // required by the API unless the push is silent
   body?: string;
   icon?: string;
+  image?: string;
   click_action?: string;
-  data?: Record<string, any> | string;
+  data?: TData | string;
+  // 1.2: actions, badge, tag, renotify, requireInteraction, vibrate, timestamp, lang, dir
+}
+
+interface SendOptions {
+  externalUsers?: string[];
+  topics?: string[];                                   // 1.2
+  properties?: Record<string, DevicePropertyValue | DevicePropertyValue[]>; // 1.2
+  scheduledAt?: string | Date;
+  ttl?: number;                                        // 1.2
+  urgency?: 'very-low' | 'low' | 'normal' | 'high';    // 1.2
+  collapseKey?: string;                                // 1.2
+  idempotencyKey?: string;                             // 1.2
 }
 
 class NotificationServerClient {
   constructor(options: ServerInitOptions);
 
-  notification(options: {
-    notificationData: NotificationData;
-    externalUsers?: string[];
-    scheduledAt?: string | Date;
-  }): Promise<any>; // resolves with the response's data object
+  notification<TData>(options: { notificationData: NotificationData<TData> } & SendOptions): Promise<SendResult>;
+  silentNotification(options: { data: Record<string, any> } & SendOptions): Promise<SendResult>;
 
-  silentNotification(options: {
-    data: Record<string, any>;
-    externalUsers?: string[];
-    scheduledAt?: string | Date;
-  }): Promise<any>;
-}`;
+  // 1.2
+  sendEach(messages: BatchMessage[]): Promise<BatchResultItem[]>;
+  getNotification(id: number, options?: { includeLogs?: boolean }): Promise<NotificationStatus>;
+  getDeliveryStats(id: number): Promise<NotificationStats>;
+  cancelScheduled(id: number): Promise<{ notificationId: number; cancelled: true }>;
+  createUserHash(externalUserId: string): string;
+}
+
+interface SendResult { notificationId: number; sent: number; failed: number; message: string }`;
 
 export const ServerSdk: React.FC = () => (
   <DocSection id="server-sdk">
@@ -395,8 +408,9 @@ for (let i = 0; i < ids.length; i += 1000) {
     />
     <Prose>
       <p>
-        The SDK doesn’t retry, and sending is not idempotent: retrying after a timeout can create a
-        second notification if the first request did reach the server.
+        The SDK doesn’t retry. Pass an <DocLink to="opt-idempotency">idempotencyKey</DocLink> (SDK
+        1.2) so a retry after a timeout can’t create a second notification. Errors carry{' '}
+        <code>code</code> (the API’s <code>errorCode</code>) and <code>status</code>.
       </p>
     </Prose>
 

@@ -89,8 +89,9 @@ export const ServiceWorker: React.FC = () => (
           'Otherwise',
           <>
             Calls <M>showNotification</M> with the title, body, icon (default <M>/icon.png</M>),{' '}
-            <M>image</M>, badge <M>/badge.png</M>, tag <M>vibe-message-notification</M> and{' '}
-            <M>requireInteraction: false</M>.
+            <M>image</M>, badge (default <M>/badge.png</M>), tag (default{' '}
+            <M>vibe-message-notification</M>) and the other <DocLink to="rich">rich fields</DocLink>{' '}
+            of the payload, including action buttons.
           </>,
           <>
             <M>DELIVERED</M>, or <M>FAILED</M> with <M>SW_SHOW_NOTIFICATION_ERROR</M>
@@ -116,8 +117,10 @@ export const ServiceWorker: React.FC = () => (
     <DocHeading id="sw-click" />
     <Prose>
       <p>
-        On <code>notificationclick</code> the worker closes the notification and resolves{' '}
-        <code>click_action</code> (default <code>/</code>) against your site’s origin. Then:
+        On <code>notificationclick</code> the worker closes the notification and resolves the
+        clicked button’s <code>url</code>, else <code>click_action</code> (default <code>/</code>),
+        against your site’s origin. It reports the click (and the action id) to{' '}
+        <code>POST /sdk/track-event</code>. Then:
       </p>
       <ol>
         <li>
@@ -134,7 +137,14 @@ export const ServiceWorker: React.FC = () => (
         <code>payload</code> here is the notification’s stored data: <code>click_action</code> plus
         your custom <code>data</code> fields, not the title and body. In cases 2 and 3 the message
         is posted before the new page has loaded, so your <code>onBackgroundMessage</code> callback
-        may never see it. Clicks are not reported to the API.
+        may never see it.
+      </p>
+      <p>
+        Since 1.2 it also posts <code>{'{ type: "NOTIFICATION_CLICK", event }'}</code> with the
+        action, URL and full payload, which reaches{' '}
+        <DocLink to="sub-clicks">onNotificationClick</DocLink>. Closing a notification without
+        clicking reports <code>DISMISSED</code>, and <code>pushsubscriptionchange</code> reports a
+        rotated subscription (see <DocLink to="sub-refresh">subscription refresh</DocLink>).
       </p>
     </Prose>
 
@@ -249,9 +259,11 @@ self.addEventListener('fetch', (event) => {
           96×96 image, used by Android) to <code>public/</code>.
         </li>
         <li>
-          Every notification uses the tag <code>vibe-message-notification</code>, so a new one
-          replaces the previous one. Remove <code>tag</code>, or set it from your data (
-          <code>tag: customData.threadId</code>), to let them stack.
+          A notification without a <code>tag</code> in its payload gets{' '}
+          <code>vibe-message-notification</code>, so a new one replaces the previous one. Send a{' '}
+          <code>tag</code> per thread from your server (see{' '}
+          <DocLink to="rich-fields">rich fields</DocLink>), or change the default here, to let them
+          stack.
         </li>
         <li>
           Set <code>requireInteraction: true</code> to keep notifications on screen until the reader

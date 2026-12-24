@@ -12,9 +12,11 @@ import { Configuration } from './sections/Configuration';
 import { Dashboard } from './sections/Dashboard';
 import { Delivery } from './sections/Delivery';
 import { Encryption } from './sections/Encryption';
+import { Inbox, Widgets } from './sections/Engagement';
 import { Errors } from './sections/Errors';
 import { Frameworks } from './sections/Frameworks';
 import { Introduction } from './sections/Introduction';
+import { DeliveryOptions, RichNotifications } from './sections/Messaging';
 import { Payload } from './sections/Payload';
 import { QuickStart } from './sections/QuickStart';
 import { RestApi } from './sections/RestApi';
@@ -23,6 +25,9 @@ import { Drip, Scheduling } from './sections/Scheduling';
 import { SelfHosting } from './sections/SelfHosting';
 import { ServerSdk } from './sections/ServerSdk';
 import { ServiceWorker } from './sections/ServiceWorker';
+import { Subscriptions } from './sections/Subscriptions';
+import { Targeting } from './sections/Targeting';
+import { Cli, ReactBindings, Upgrading } from './sections/Tooling';
 import { Troubleshooting } from './sections/Troubleshooting';
 
 const NPM_URL = 'https://www.npmjs.com/package/vibe-message';
@@ -94,6 +99,15 @@ export const Docs: React.FC = () => {
           <ServerSdk />
           <Payload />
           <Frameworks />
+          <Subscriptions />
+          <Targeting />
+          <RichNotifications />
+          <DeliveryOptions />
+          <Inbox />
+          <Widgets />
+          <ReactBindings />
+          <Cli />
+          <Upgrading />
           <Delivery />
           <Scheduling />
           <Drip />

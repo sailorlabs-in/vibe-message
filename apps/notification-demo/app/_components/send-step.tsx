@@ -4,7 +4,8 @@ import { gsap } from 'gsap';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/app/_lib/cn';
 import { sendSnippet } from '@/app/_lib/snippets';
-import type { DemoConfig, SendResult, SendTarget } from '@/app/_lib/types';
+import { DEMO_TOPICS } from '@/app/_lib/topics';
+import type { DemoConfig, DemoUrgency, SendExtras, SendResult, SendTarget } from '@/app/_lib/types';
 import { Badge } from './badge';
 import { Button } from './button';
 import { ErrorCallout } from './callout';
@@ -21,7 +22,78 @@ export interface SendStepProps {
   sending: SendTarget | null;
   lastSend: SendResult | null;
   error?: string;
-  onSend: (target: SendTarget, title: string, body: string) => void;
+  onSend: (target: SendTarget, title: string, body: string, extras: SendExtras) => void;
+}
+
+const selectClass =
+  'h-10 w-full min-w-0 rounded-control border border-line-strong bg-surface px-3 text-sm text-ink ' +
+  'transition-[border-color,box-shadow] duration-150 hover:border-ink-muted focus:border-primary ' +
+  'focus:outline-none focus:ring-3 focus:ring-primary/20';
+
+const URGENCIES: { value: DemoUrgency; label: string }[] = [
+  { value: 'low', label: 'Low' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'high', label: 'High (skips quiet hours)' },
+];
+
+/** SDK 1.2 options: topic targeting, action buttons and urgency. */
+function SendOptions({
+  extras,
+  onChange,
+}: {
+  extras: SendExtras;
+  onChange: (patch: Partial<SendExtras>) => void;
+}) {
+  return (
+    <fieldset className="min-w-0 rounded-panel border border-line p-3.5">
+      <legend className="px-1 text-xs font-semibold text-ink">SDK 1.2 options</legend>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="min-w-0">
+          <span className="mb-1.5 block text-xs font-semibold text-ink">Only if following</span>
+          <select
+            value={extras.topic}
+            onChange={(e) => onChange({ topic: e.target.value })}
+            className={selectClass}
+          >
+            <option value="">Any topic (off)</option>
+            {DEMO_TOPICS.map((t) => (
+              <option key={t.topic} value={t.topic}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="min-w-0">
+          <span className="mb-1.5 block text-xs font-semibold text-ink">Urgency</span>
+          <select
+            value={extras.urgency}
+            onChange={(e) => onChange({ urgency: e.target.value as DemoUrgency })}
+            className={selectClass}
+          >
+            {URGENCIES.map((u) => (
+              <option key={u.value} value={u.value}>
+                {u.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-ink">
+        <input
+          type="checkbox"
+          checked={extras.withActions}
+          onChange={(e) => onChange({ withActions: e.target.checked })}
+          className="h-4 w-4 accent-[rgb(var(--c-primary))]"
+        />
+        Add two action buttons (Open demo, Later)
+      </label>
+      <p className="mt-2 text-2xs text-ink-muted">
+        A topic filter combines with the user id: the push only reaches that user&apos;s devices
+        that follow the topic (set them in step 5). Buttons show in the system notification, so
+        switch to another tab before it arrives, then watch the click log.
+      </p>
+    </fieldset>
+  );
 }
 
 interface Draft {
@@ -131,6 +203,11 @@ export function SendStep({
     self: { title: '', body: '' },
     other: { title: '', body: '' },
   });
+  const [extras, setExtras] = useState<SendExtras>({
+    topic: '',
+    withActions: false,
+    urgency: 'normal',
+  });
   const previewRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -176,7 +253,7 @@ export function SendStep({
           { y: 0, opacity: 1, duration: 0.45, ease: 'power3.out', delay: 0.2 }
         );
     }
-    onSend(target, draft.title, draft.body);
+    onSend(target, draft.title, draft.body, extras);
   };
 
   return (
@@ -185,7 +262,6 @@ export function SendStep({
       id="send"
       title="Send a notification"
       state={state}
-      last
       status={
         error ? (
           <Badge tone="bad" dot>
@@ -210,7 +286,10 @@ export function SendStep({
         </p>
       }
       code={
-        <CodeBlock title="server.ts" code={sendSnippet(config, target, draft.title, draft.body)} />
+        <CodeBlock
+          title="server.ts"
+          code={sendSnippet(config, target, draft.title, draft.body, extras)}
+        />
       }
     >
       <fieldset className="min-w-0">
@@ -258,9 +337,23 @@ export function SendStep({
               body={draft.body || placeholderBody}
               icon="/demo-app/icon.png"
             />
+            {extras.withActions && (
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5" aria-label="Action buttons">
+                {['Open demo', 'Later'].map((label) => (
+                  <span
+                    key={label}
+                    className="rounded-control border border-line bg-surface px-2 py-1.5 text-center text-xs font-semibold text-primary"
+                  >
+                    {label}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
+
+      <SendOptions extras={extras} onChange={(patch) => setExtras((p) => ({ ...p, ...patch }))} />
 
       <div className="flex flex-wrap items-center gap-3">
         <Button
