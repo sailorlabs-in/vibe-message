@@ -16,6 +16,7 @@
     "build-all": "nx run-many -t build",
     "build-all:prod": "nx run-many -t build --configuration=production",
     "build:sdk": "nx build vibe-message",
+    "publish:sdk": "npm run build:sdk && npm publish --workspace=vibe-message --access public",
     "preview-gateway": "node --preserve-symlinks apps/gateway/dist/main.js",
     "preview-worker-service": "node --preserve-symlinks apps/worker-service/dist/main.js",
     "preview-all": "npx --yes concurrently \"npm run preview-gateway\" \"npm run preview-worker-service\"",
