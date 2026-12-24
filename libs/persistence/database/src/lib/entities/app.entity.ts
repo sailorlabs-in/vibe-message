@@ -43,6 +43,17 @@ export class App {
   @Column({ name: 'retention_days', type: 'int', nullable: true })
   retention_days!: number | null;
 
+  /** Quiet hours in each device's local time, 'HH:MM'. Both null = off. May wrap midnight. */
+  @Column({ name: 'quiet_hours_start', type: 'varchar', length: 5, nullable: true })
+  quiet_hours_start!: string | null;
+
+  @Column({ name: 'quiet_hours_end', type: 'varchar', length: 5, nullable: true })
+  quiet_hours_end!: string | null;
+
+  /** Max pushes per device per local day; null = no cap. */
+  @Column({ name: 'frequency_cap_per_day', type: 'int', nullable: true })
+  frequency_cap_per_day!: number | null;
+
   @CreateDateColumn({ name: 'created_at' })
   created_at!: Date;
 

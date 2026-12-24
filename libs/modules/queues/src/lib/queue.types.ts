@@ -8,6 +8,11 @@ export interface PushJobPayload {
   fromScheduler?: boolean;
   /** Limits delivery to these device ids (drip steps target the due devices, not every device of a user). */
   targetDeviceIds?: number[];
+  /**
+   * Re-queued by the worker at the end of the app's quiet hours for these devices:
+   * deliver even though the notification is already dispatched, and skip the quiet-hours check.
+   */
+  deferred?: boolean;
 }
 
 export interface HttpCronJobPayload {

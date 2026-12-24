@@ -21,6 +21,7 @@ import {
 } from '@/components/ui';
 import { gsap, useGSAP, DUR, motion } from '@/lib/gsap';
 import { type AppPermissions, isAppAccessError } from './AppDetailsShared';
+import { AppDeliveryRules } from './AppDeliveryRules';
 
 const RETENTION_OPTIONS: Array<{ value: number; label: string }> = [
   { value: 1, label: '1 day' },
@@ -180,7 +181,7 @@ export const AppDetailsSettings: React.FC<{
       : RETENTION_OPTIONS;
 
   return (
-    <div ref={root} className="min-w-0">
+    <div ref={root} className="min-w-0 space-y-6">
       <Panel>
         <PanelHeader
           title="Settings"
@@ -296,6 +297,8 @@ export const AppDetailsSettings: React.FC<{
           </div>
         </PanelBody>
       </Panel>
+
+      <AppDeliveryRules app={app} perms={perms} />
     </div>
   );
 };

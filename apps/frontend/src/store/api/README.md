@@ -7,7 +7,7 @@ All dashboard data goes through one RTK Query API (`baseApi`, reducer at `state.
 | `baseQuery.ts`        | `axiosBaseQuery` on the shared axios instance (`@/utils/api`), `ApiError`, error helpers |
 | `baseApi.ts`          | `createApi`, cache defaults (`CACHE_TIME`), tag types                                    |
 | `types.ts`            | request/response types of every endpoint                                                 |
-| `appsApi.ts`          | apps, members, subscribers                                                               |
+| `appsApi.ts`          | apps (incl. delivery rules), members, subscribers, topics                                |
 | `notificationsApi.ts` | send push, history, scheduled, delivery logs, payload preview, delete/cancel             |
 | `dripApi.ts`          | drip campaign get/save                                                                   |
 | `cronJobsApi.ts`      | HTTP cron jobs, toggle, run now, logs                                                    |
@@ -42,7 +42,8 @@ The session (login, signup, logout, `getCurrentUser`) stays in `authSlice`; the 
 | `App:<publicId>`                              | `getApp`                                              | `unregisterAppDevices`, `clearAppNotifications`, `sendPush`, `deleteNotification`, `unregisterAllSystemDevices`; `updateApp` / `rotateAppSecret` (patch) |
 | `Members:<publicId>`                          | `getAppMembers`                                       | `shareApp`; `updateMemberRole`, `removeMember` (optimistic patch)                                                                                        |
 | `Subscribers:<publicId>`                      | `getAppSubscribers`                                   | `unregisterAppDevices`, `unregisterAllSystemDevices`                                                                                                     |
-| `Notifications:<publicId>`                    | `getNotificationHistory`, `getScheduledNotifications` | `sendPush`, `clearAppNotifications`; `deleteNotification` (optimistic patch)                                                                             |
+| `Topics:<publicId>`                           | `getAppTopics`                                        | `unregisterAppDevices`, `unregisterAllSystemDevices`                                                                                                     |
+| `Notifications:<publicId>`                    | `getNotificationHistory`, `getScheduledNotifications` | `sendPush`, `clearAppNotifications`, `cancelNotification` (optimistic `cancelled_at` + refetch); `deleteNotification` (optimistic patch)                 |
 | `NotificationLogs:<publicId>[:<nid>]`         | `getNotificationLogs`                                 | `clearAppNotifications`                                                                                                                                  |
 | `NotificationPayload:<publicId>:<nid>`        | `getNotificationPayload`                              | none (immutable)                                                                                                                                         |
 | `Drip:<publicId>`                             | `getDripCampaign`                                     | `saveDripCampaign` (writes the saved campaign into the cache)                                                                                            |

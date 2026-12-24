@@ -5,6 +5,7 @@ import type {
   ApiMessageEnvelope,
   App,
   AppMember,
+  AppTopic,
   AppWithStats,
   CreateAppRequest,
   GetAppsArg,
@@ -23,7 +24,7 @@ type AppFields = Partial<App>;
  * Apps, members and subscribers (`/apps/*`).
  *
  * Tags: `AppList` (every `getApps` result), `App:<publicId>` (detail with
- * stats), `Members:<publicId>`, `Subscribers:<publicId>`.
+ * stats), `Members:<publicId>`, `Subscribers:<publicId>`, `Topics:<publicId>`.
  */
 export const appsApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
@@ -126,6 +127,7 @@ export const appsApi = baseApi.injectEndpoints({
           ? []
           : [
               { type: 'Subscribers', id },
+              { type: 'Topics', id },
               { type: 'App', id },
             ],
     }),
@@ -215,6 +217,14 @@ export const appsApi = baseApi.injectEndpoints({
       transformResponse: (response: ApiEnvelope<Subscriber[]>) => unwrapList(response),
       providesTags: (_result, _error, id) => [{ type: 'Subscribers', id }],
     }),
+
+    /** GET /apps/:id/topics: every topic of the app with its device count (any member). */
+    getAppTopics: build.query<AppTopic[], string>({
+      query: (id) => `/apps/${encodeURIComponent(id)}/topics`,
+      transformResponse: (response: ApiEnvelope<AppTopic[]>) =>
+        unwrapList(response).map((t) => ({ ...t, deviceCount: Number(t.deviceCount) || 0 })),
+      providesTags: (_result, _error, id) => [{ type: 'Topics', id }],
+    }),
   }),
   overrideExisting: false,
 });
@@ -278,4 +288,5 @@ export const {
   useUpdateMemberRoleMutation,
   useRemoveMemberMutation,
   useGetAppSubscribersQuery,
+  useGetAppTopicsQuery,
 } = appsApi;

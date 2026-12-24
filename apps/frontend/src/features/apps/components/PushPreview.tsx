@@ -20,6 +20,8 @@ export interface PushPreviewContent {
   silent?: boolean;
   /** Custom data as typed, shown for data-only pushes. */
   data?: string;
+  /** Action buttons (labels only), shown under the card. */
+  actions?: Array<{ action: string; title: string }>;
 }
 
 export interface PushReceipt {
@@ -250,15 +252,20 @@ export const PushPreview: React.FC<PushPreviewProps> = ({
     c.silent ? (
       <SilentPlaceholder data={c.data} dark={variant === 'mobile'} />
     ) : (
-      <NotificationCard
-        variant={variant}
-        title={c.title}
-        body={c.body || (c.title ? undefined : 'This is how your message appears on a device.')}
-        icon={c.icon}
-        image={c.image && /^https?:\/\//i.test(c.image) ? c.image : undefined}
-        appName={appName}
-        time="now"
-      />
+      <div>
+        <NotificationCard
+          variant={variant}
+          title={c.title}
+          body={c.body || (c.title ? undefined : 'This is how your message appears on a device.')}
+          icon={c.icon}
+          image={c.image && /^https?:\/\//i.test(c.image) ? c.image : undefined}
+          appName={appName}
+          time="now"
+        />
+        {c.actions && c.actions.length > 0 && (
+          <PreviewActions actions={c.actions} dark={variant === 'mobile'} />
+        )}
+      </div>
     );
 
   const slot = (
@@ -413,6 +420,26 @@ const SentStack: React.FC<{ count: number }> = ({ count }) => (
         </span>
       );
     })}
+  </div>
+);
+
+/** The notification's action buttons, the way Chrome lays them out under the banner. */
+const PreviewActions: React.FC<{
+  actions: Array<{ action: string; title: string }>;
+  dark?: boolean;
+}> = ({ actions, dark }) => (
+  <div className="mt-1.5 flex gap-1.5" aria-label="Action buttons">
+    {actions.map((a, i) => (
+      <span
+        key={`${a.action}-${i}`}
+        className={cn(
+          'flex h-8 min-w-0 flex-1 items-center justify-center truncate rounded-[9px] border px-3 text-xs font-semibold shadow-notif',
+          dark ? 'border-rail-line bg-rail-hover text-rail-fg' : 'border-line bg-surface text-ink'
+        )}
+      >
+        <span className="truncate">{a.title}</span>
+      </span>
+    ))}
   </div>
 );
 

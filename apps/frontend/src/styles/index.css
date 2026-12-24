@@ -19,6 +19,7 @@
     --c-ink-muted: 118 128 146;
 
     --c-primary: 47 84 235; /* cobalt #2F54EB */
+    --c-brand: 31 61 176; /* logo bubble: deeper cobalt #1F3DB0 */
     --c-primary-hover: 33 66 204;
     --c-primary-soft: 228 233 253;
     --c-primary-fg: 255 255 255;
@@ -54,6 +55,7 @@
     --c-ink-muted: 128 140 163;
 
     --c-primary: 110 139 255;
+    --c-brand: 43 74 204;
     --c-primary-hover: 140 163 255;
     --c-primary-soft: 30 42 82;
     --c-primary-fg: 9 15 30;
@@ -80,6 +82,7 @@
   /* Self-hosted (enterprise) installs swap cobalt for a deep teal so the two are never confused. */
   .self-hosted {
     --c-primary: 14 128 114;
+    --c-brand: 11 104 93; /* deep teal #0B685D */
     --c-primary-hover: 10 104 93;
     --c-primary-soft: 214 240 235;
     --c-rail: 12 44 44;
@@ -89,6 +92,7 @@
   .self-hosted.dark,
   .dark .self-hosted {
     --c-primary: 64 196 176;
+    --c-brand: 16 128 114;
     --c-primary-hover: 98 214 196;
     --c-primary-soft: 14 52 50;
     --c-primary-fg: 6 22 22;

@@ -14,7 +14,7 @@ Features (all shipped):
 - **External user targeting.** A push goes to every active device of the app, or only to the devices whose `external_user_id` is in `targets.externalUserIds`. Silent (data-only) pushes are supported.
 - **Scheduled notifications.** `scheduledAt` stores an absolute time; pushes due within 24 hours become delayed BullMQ jobs, later ones are picked up by the per-minute scheduler. Upcoming pushes are listed in the app's "Scheduled" tab.
 - **Drip campaigns.** One campaign per app with ordered steps (`delay_days`, a local send time, a payload). The per-minute scheduler sends each step to each device when the device's own **timezone** reaches the step time and `drip_anchor_date + delay_days` has passed; `drip_sent_logs` prevents duplicates.
-- **Notification history and delivery logs.** Every push is a `notifications` row with one `notification_logs` row per device (`PENDING → SENT/FAILED → DELIVERED`). The service worker reports delivery to `POST /sdk/track` using the `notificationLogId` injected into each payload. The dashboard shows history, per-device logs, a payload preview, and lets owners delete one or all notifications.
+- **Notification history and delivery logs.** Every push is a `notifications` row with one `notification_logs` row per device (`PENDING → SENT/FAILED → DELIVERED`, or `SKIPPED` for muted or frequency-capped devices). The service worker reports delivery to `POST /sdk/track` using the `notificationLogId` injected into each payload. The dashboard shows history, per-device logs, a payload preview, and lets owners delete one or all notifications.
 - **Payload encryption.** In transit, SDK requests carry an AES (crypto-js) ciphertext instead of plain JSON: encrypted with the app's public key for device calls and with the secret key for server pushes. At rest, `notifications.payload_json` is AES-encrypted with the system key (`VIBE_SYSTEM_KEY`); the gateway encrypts any legacy plain-text rows at boot.
 - **App members and roles.** The owner can share an app by email as `moderator` (can edit the app and send pushes) or `viewer` (read only). Only the owner can rotate the secret, delete the app or manage members. Shared users get an email.
 - **Super-admin console.** New sign-ups start `PENDING` and need approval. Super admins approve or ban users, promote to super admin, send warnings (stored, emailed and pushed), set per-user app and cron-job limits, grant the retention permission, delete users, wipe every device system-wide and issue or revoke enterprise license keys. Approval, ban, warning and limit changes trigger an email and an in-dashboard push.
@@ -27,7 +27,25 @@ Features (all shipped):
 - **Swagger** at `/docs`, behind basic auth (`SWAGGER_USER` / `SWAGGER_PASS`). **Health** at `GET /health` (database, Redis, push queue counts, active cron schedulers, process info).
 - **Landing, docs, license and terms pages** in the frontend.
 
-Planned, not shipped: the roadmaps in `ai_implementation_plans/` (intelligent delivery, advanced segmentation, rich notifications, omnichannel inbox, conversion analytics, webhooks and DX, external-client features). Do not document or assume them as existing behaviour.
+SDK 1.2 ("FCM parity", all shipped):
+
+- **Topics.** Devices subscribe to named topics (`device_topics` rows, `DeviceTopic` entity; `SdkLimits.TOPIC_PATTERN`, max 100 per device) through `POST /sdk/topics`. The dashboard lists them with device counts (`GET /apps/:id/topics`).
+- **Device properties.** `device_tokens.properties` (jsonb, max 50 keys; string, number or boolean) set through `POST /sdk/properties` (merge, `null` deletes, or `replace`).
+- **Targeting.** `targets.externalUserIds`, `targets.topics` and `targets.properties` AND together (inside each, any value matches; an array property value means any of). Stored on the notification as `target_topics` / `target_properties`.
+- **Mute.** `device_tokens.muted_until` set through `POST /sdk/mute` (max 30 days). Muted devices get a `SKIPPED` log with `error_message = 'DEVICE_MUTED'`.
+- **Subscription refresh.** The service worker's `pushsubscriptionchange` handler and the client's `syncSubscription()` call `POST /sdk/refresh-subscription`, which moves every active device row of the old endpoint to the new subscription (user, topics and properties stay).
+- **Click and dismiss tracking.** The service worker posts `CLICKED` (with the action id) and `DISMISSED` to `POST /sdk/track-event`; logs keep `clicked_at`, `clicked_action`, `dismissed_at` and `read_at`. A click also promotes a `PENDING`/`SENT` log to `DELIVERED`.
+- **Rich notifications.** Payloads may carry `actions` (max 2, per-action `url`), `badge`, `tag`, `renotify`, `requireInteraction`, `vibrate`, `timestamp`, `lang`, `dir`.
+- **Delivery options.** `options: { ttl, urgency, collapseKey }` (stored in `notifications.options_json`) map to the web-push `TTL`, `Urgency` and `Topic` headers.
+- **Quiet hours and frequency cap.** Per app (`apps.quiet_hours_start/end` as `HH:MM`, may wrap midnight; `apps.frequency_cap_per_day` 1–100), edited in the dashboard. The worker holds pushes that fall in a device's local quiet hours and re-enqueues them (`deferred: true`) for the end; pushes over the daily cap get a `SKIPPED` log with `FREQUENCY_CAPPED`. `urgency: 'high'` bypasses both.
+- **Idempotency.** `idempotencyKey` on `/push/send` (and per batch message): the first success `data` is kept in Redis for 24 h (`SdkRedisKeys.idempotency`) and replayed for the same key.
+- **Batch, status and cancel.** `POST /push/batch` (≤ 100 messages, one result each), `POST /push/status` (status, stats, optional logs) and `POST /push/cancel` (scheduled and not yet dispatched only; sets `notifications.cancelled_at`). The dashboard shows per-notification stats and can cancel scheduled pushes (`POST /apps/:id/notifications/:notificationId/cancel`).
+- **In-app inbox.** `POST /sdk/inbox` and `POST /sdk/inbox/read` list and mark a user's notifications. They need a `userHash` = hex HMAC-SHA256(externalUserId, app secret key) made on the customer's server (`createUserHash`).
+- **SDK UI widgets** (`libs/sdk/src/ui`, plain DOM, `vm-` classes): soft-ask prompt, preference center (topics + pause), inbox bell, foreground toasts, iOS install state and "Add to Home Screen" guide.
+- **React subpath** `vibe-message/react`: `VibeProvider`, `useVibe`, `usePushPermission`, `usePushSubscription`, `useTopics`, `<VibeInbox>`, `<VibePreferenceCenter>`, `<VibeSoftAsk>`. React is an optional peer dependency; the root import never loads it.
+- **CLI** (`npx vibe-message`): `init [--dir] [--force]`, `test --user <id>` (sends one push; `VIBE_APP_ID`, `VIBE_SECRET_KEY`, `VIBE_BASE_URL`), `doctor` (service-worker version, gateway reachability, HTTPS hint), `--help`, `--version`. The service worker template lives in `libs/sdk/bin/sw-template.js` and starts with `// vibe-message-sw v<version>`.
+
+Planned, not shipped: the rest of the roadmaps in `ai_implementation_plans/` (intelligent delivery, advanced segmentation beyond topics and properties, omnichannel delivery, conversion analytics, webhooks). Do not document or assume them as existing behaviour.
 
 It is an **Nx monorepo** using **npm workspaces** with one root lockfile:
 
@@ -150,7 +168,7 @@ Module-boundary tags are enforced by `@nx/enforce-module-boundaries` in `eslint.
 
 ## Data and migrations
 
-- Entities live in `libs/persistence/database/src/lib/entities/` and must be exported from the lib's `index.ts`: `User`, `Warning`, `App`, `AppMember`, `DeviceToken`, `Notification`, `NotificationLog`, `SystemSettings`, `DripCampaign`, `DripStep`, `DripSentLog`, `CronJob`, `CronJobLog`. Columns are snake_case and named explicitly in `@Column({ name })`. Table and column names are a contract with existing databases: never rename them.
+- Entities live in `libs/persistence/database/src/lib/entities/` and must be exported from the lib's `index.ts`: `User`, `Warning`, `App`, `AppMember`, `DeviceToken`, `Notification`, `NotificationLog`, `SystemSettings`, `DripCampaign`, `DripStep`, `DripSentLog`, `CronJob`, `CronJobLog`, `DeviceTopic`. Columns are snake_case and named explicitly in `@Column({ name })`. Table and column names are a contract with existing databases: never rename them.
 - `migrationsRun: true`: migrations run automatically when the gateway or worker boots. The first one is the baseline `1767000000000-InitialSchema`, which creates the whole schema on an empty database and **skips itself when the tables already exist** (databases created by the old `synchronize: true` server).
 - Add a new file in `migrations/` named `<timestamp>-<PascalCaseName>.ts` **and** append its class to the `migrations` array in `database.migrations.ts` (entities and migrations are listed as classes, not globs, so they survive webpack bundling). New entities go into `database.entities.ts` the same way. Never edit a migration that has already shipped.
 - `DB_SYNCHRONIZE` defaults to `false` and must stay `false` outside throwaway local databases. The SQL scripts in `libs/persistence/database/legacy-sql/` are historical; do not add new ones.
@@ -170,7 +188,11 @@ Module-boundary tags are enforced by `@nx/enforce-module-boundaries` in `eslint.
 - **SDK auth** (no JWT):
   - Device calls (`/sdk/register-device`, `/sdk/unregister-device`) send `{ appId, payload }`, where `payload` is the AES ciphertext of `{ publicKey, externalUserId, subscription, timezone }` (or `{ externalUserId, endpoint? }`) encrypted with the app's **public key**. The gateway looks the app up by public id (Redis-cached for 1 h), decrypts, then checks the public key and that the app is active.
   - Server pushes (`/push/send`) send `{ appId, payload }` with the notification, targets and `scheduledAt` encrypted with the app's **secret key**. Decryption with the secret key is the authentication.
-  - `/sdk/track` and `/sdk/vapid-public-key` are unauthenticated.
+  - Device-scoped calls (`/sdk/topics`, `/sdk/properties`, `/sdk/mute`) use the same encrypted `{ appId, payload }` body as register-device (payload carries `publicKey` and `externalUserId`, optional `endpoint` to target one device).
+  - `/sdk/refresh-subscription` is **plain JSON** (the service worker has no crypto); the old endpoint acts as the capability.
+  - The inbox routes (`/sdk/inbox`, `/sdk/inbox/read`) use the public-key body **plus** a `userHash` (hex HMAC-SHA256 of the external user id keyed with the secret key), compared with `timingSafeEqual`; a wrong hash is `inbox.invalid-user-hash` (401).
+  - `/push/batch`, `/push/status` and `/push/cancel` are encrypted with the **secret key** like `/push/send`.
+  - `/sdk/track`, `/sdk/track-event` and `/sdk/vapid-public-key` are unauthenticated (plain JSON).
 - **Rate limiting**: a global `ThrottlerGuard` (Redis storage, `THROTTLE_TTL` s / `THROTTLE_LIMIT` requests, default 100 per minute). `/health` skips it.
 - **CORS**: open for `/health`, `/sdk/*`, `/push/*`, `/user/verify-license`, in development and in self-hosted mode; otherwise limited to `ALLOWED_ORIGINS`.
 - Swagger (`/docs`) uses basic auth with `SWAGGER_USER` / `SWAGGER_PASS`.
@@ -186,6 +208,19 @@ The published SDK (`libs/sdk`), its generated service worker (`npx vibe-message 
 - `POST /push/send` `{ appId, payload }` → `{ success: true, data: { notificationId, sent, failed, message } }`
 - `GET /health`
 - `GET /user/verify-license?licenseKey=` → `{ success: true, data: { valid, ownerName?, ownerEmail? } }` (called by every self-hosted install at boot)
+
+Added in SDK 1.2 (same rules apply; `/push/send` also gained optional `notification` rich fields, `targets.topics`, `targets.properties`, `options: { ttl, urgency, collapseKey }` and `idempotencyKey` with an unchanged success body):
+
+- `POST /sdk/refresh-subscription` plain JSON `{ appId, oldEndpoint, subscription, timezone? }` → `{ success: true, data: { updated } }` (404 `DEVICE_NOT_FOUND` when no row matches)
+- `POST /sdk/topics` `{ appId, payload }` (public key; `{ publicKey, externalUserId, endpoint?, subscribe?, unsubscribe? }`) → `{ success: true, data: { topics } }`
+- `POST /sdk/properties` `{ appId, payload }` (public key; `{ publicKey, externalUserId, endpoint?, properties, replace? }`) → `{ success: true, data: { properties } }`
+- `POST /sdk/mute` `{ appId, payload }` (public key; `{ publicKey, externalUserId, endpoint?, until: ISO | null }`) → `{ success: true, data: { mutedUntil } }`
+- `POST /sdk/track-event` plain JSON `{ logId, event: 'CLICKED'|'DISMISSED', action? }` → `{ success: true, message: 'Event tracked' }`
+- `POST /sdk/inbox` `{ appId, payload }` (public key; `{ publicKey, externalUserId, userHash, limit?, before? }`) → `{ success: true, data: { items, unreadCount } }`
+- `POST /sdk/inbox/read` `{ appId, payload }` (public key; `{ publicKey, externalUserId, userHash, notificationIds? }`) → `{ success: true, data: { unreadCount } }`
+- `POST /push/batch` `{ appId, payload }` (secret key; `{ messages: [...] }`, ≤ 100 else `push.batch-too-large`) → `{ success: true, data: { results: [{ index, success, notificationId?, errorCode?, message? }] } }`
+- `POST /push/status` `{ appId, payload }` (secret key; `{ notificationId, includeLogs? }`) → `{ success: true, data: { notificationId, status, scheduledAt, dispatchedAt, cancelledAt, stats, logs? } }`
+- `POST /push/cancel` `{ appId, payload }` (secret key; `{ notificationId }`) → `{ success: true, data: { notificationId, cancelled: true } }` (409 `notification.not-cancellable` otherwise)
 
 Errors on these routes keep `success: false` and `message`; clients may also read `errorCode`.
 
@@ -247,7 +282,8 @@ src/
 - Published to npm as **`vibe-message`**. Never rename the package, its exports (`initNotificationClient`, `initServerClient`, the client and server classes) or the `vibe-message` CLI binary.
 - Any change to the public API or to the payload it sends needs a version bump in `libs/sdk/package.json` (semver) and an update to `libs/sdk/README.md`, which is the npm page.
 - The SDK must keep working against both the cloud and self-hosted gateways, and older published SDK versions must keep working against a new gateway (see Public API contract).
-- Build: `npx nx build vibe-message` (rollup, outputs `dist/index.js`, `dist/index.esm.js`, types).
+- Build: `npx nx build vibe-message` (rollup, outputs `dist/index.js`, `dist/index.esm.js`, the `vibe-message/react` subpath and types).
+- Layout: `src/client.ts` (browser), `src/serverClient.ts` (server), `src/ui/` (widgets, SSR-safe, no window access at import), `src/react/` (React subpath; never imported from `src/index.ts`), `bin/vibe-message.js` (CLI), `bin/sw-template.js` (service worker). After changing the template, copy it to `apps/frontend/public/push-sw.js` and `apps/notification-demo/public/push-sw.js`, and to `apps/frontend/src/features/docs/swTemplate.ts`.
 
 ## Tests
 

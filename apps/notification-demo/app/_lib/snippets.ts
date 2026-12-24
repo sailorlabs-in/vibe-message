@@ -1,5 +1,6 @@
 import { toApiUrl } from './config-storage';
-import type { DemoConfig, SendTarget } from './types';
+import { DEMO_TOPICS } from './topics';
+import type { DemoConfig, SendExtras, SendTarget } from './types';
 
 /** Quotes a value as a JS string literal for the snippets. */
 const q = (value: string, fallback: string) =>
@@ -43,11 +44,32 @@ await client.registerDevice({
 // Later, on sign-out:
 await client.unregisterDevice(${q(c.userId, 'user-123')});`;
 
+const extrasLines = (e?: SendExtras) => {
+  if (!e) {
+    return { data: '', options: '' };
+  }
+  const data = e.withActions
+    ? `
+    actions: [
+      { action: 'open', title: 'Open demo', url: '/demo-app/#send' },
+      { action: 'later', title: 'Later' },
+    ],`
+    : '';
+  const options = [
+    e.topic ? `\n  topics: ['${e.topic}'],` : '',
+    e.urgency !== 'normal'
+      ? `\n  urgency: '${e.urgency}',${e.urgency === 'high' ? ' // skips quiet hours and the frequency cap' : ''}`
+      : '',
+  ].join('');
+  return { data, options };
+};
+
 export const sendSnippet = (
   c: DemoConfig,
   target: SendTarget,
   title: string,
-  body: string
+  body: string,
+  extras?: SendExtras
 ) => `import { initServerClient } from 'vibe-message';
 
 // On your server. The secret key never ships to the browser.
@@ -62,7 +84,35 @@ await server.notification({
     title: ${q(title, target === 'self' ? 'Test Notification' : 'Notification from Another User')},
     body: ${q(body, target === 'self' ? 'This is a test notification sent to yourself!' : `${c.userId} sent you a notification!`)},
     icon: '/demo-app/icon.png',
-    click_action: '/demo-app/',
+    click_action: '/demo-app/',${extrasLines(extras).data}
   },
-  externalUsers: [${q(target === 'self' ? c.userId : c.otherUserId, 'user-123')}],
+  externalUsers: [${q(target === 'self' ? c.userId : c.otherUserId, 'user-123')}],${extrasLines(extras).options}
 });`;
+
+export const softAskSnippet =
+  () => `// SDK 1.2: a friendly banner first. The browser prompt opens only on "Allow",
+// so "Not now" does not use up the one-time native prompt.
+const result = await client.showSoftAsk({
+  title: 'Get notifications from this demo?',
+  askAgainAfterDays: 7,
+});
+// 'granted' | 'denied' | 'later' | 'dismissed' | 'unsupported'
+
+// iPhone and iPad: push only works from the Home Screen.
+if (client.getInstallState().needsInstallForPush) client.showInstallGuide();`;
+
+export const preferencesSnippet = () => `// SDK 1.2: topics and pause for this browser's device.
+await client.subscribeToTopic('${DEMO_TOPICS[1].topic}');
+await client.unsubscribeFromTopic('${DEMO_TOPICS[2].topic}');
+const topics = await client.getTopics();
+
+await client.mute(8);  // pause for 8 hours (pushes are skipped)
+await client.unmute();
+
+client.onNotificationClick(({ action, url }) => {
+  // action: the button id, or undefined for the notification itself
+});
+
+// Or the built-in widgets:
+// client.mountPreferenceCenter(el, { categories: [...] });
+// initNotificationClient({ ..., foregroundToasts: true });`;

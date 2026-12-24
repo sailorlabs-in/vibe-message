@@ -349,6 +349,21 @@ export const RestApi: React.FC = () => (
           children: 'User ids to send to. Omit or leave empty for every active device of the app.',
         },
         {
+          name: 'targets.topics',
+          type: 'string[]',
+          children: (
+            <>
+              Only devices that follow one of these topics. See{' '}
+              <DocLink to="tgt-server">targeting</DocLink>.
+            </>
+          ),
+        },
+        {
+          name: 'targets.properties',
+          type: 'object',
+          children: 'Only devices whose properties match every key (array value = any of).',
+        },
+        {
           name: 'scheduledAt',
           type: 'string',
           children: (
@@ -358,8 +373,36 @@ export const RestApi: React.FC = () => (
             </>
           ),
         },
+        {
+          name: 'options',
+          type: '{ ttl?, urgency?, collapseKey? }',
+          children: (
+            <>
+              See <DocLink to="opt-headers">delivery options</DocLink>.
+            </>
+          ),
+        },
+        {
+          name: 'idempotencyKey',
+          type: 'string',
+          children: (
+            <>
+              Replays the first result for 24 h. See{' '}
+              <DocLink to="opt-idempotency">idempotency</DocLink>.
+            </>
+          ),
+        },
       ]}
     />
+    <Prose>
+      <p>
+        <code>notification</code> also takes the <DocLink to="rich">rich fields</DocLink> (
+        <code>actions</code>, <code>badge</code>, <code>tag</code>, <code>renotify</code>,{' '}
+        <code>requireInteraction</code>, <code>vibrate</code>, <code>timestamp</code>,{' '}
+        <code>lang</code>, <code>dir</code>). Every 1.2 field is optional; older clients send the
+        same body as before.
+      </p>
+    </Prose>
     <Prose>
       <p>
         <code>sent</code> and <code>failed</code> are always <code>0</code>: delivery happens later
@@ -423,6 +466,196 @@ export const RestApi: React.FC = () => (
         ],
       ]}
     />
+
+    <DocHeading id="api-track-event" />
+    <Endpoint method="POST" path="/sdk/track-event" />
+    <CodeBlock
+      samples={[
+        {
+          label: 'Body',
+          language: 'json',
+          code: `{ "logId": 99231, "event": "CLICKED", "action": "reply" }
+
+{ "logId": 99231, "event": "DISMISSED" }`,
+        },
+        {
+          label: '200',
+          language: 'json',
+          code: `{ "success": true, "message": "Event tracked" }`,
+        },
+      ]}
+    />
+    <Prose>
+      <p>
+        Plain JSON, sent by the 1.2 service worker. <code>CLICKED</code> records the first click and
+        its action id, marks the log read, and marks it <code>DELIVERED</code> if it was still{' '}
+        <code>PENDING</code> or <code>SENT</code>. <code>DISMISSED</code> records the first
+        dismissal.
+      </p>
+    </Prose>
+
+    <DocHeading id="api-refresh" />
+    <Endpoint method="POST" path="/sdk/refresh-subscription" />
+    <CodeBlock
+      samples={[
+        {
+          label: 'Body',
+          language: 'json',
+          code: `{
+  "appId": "app_8f3k2m9x",
+  "oldEndpoint": "https://fcm.googleapis.com/fcm/send/old...",
+  "subscription": { "endpoint": "https://fcm.googleapis.com/fcm/send/new...",
+                    "keys": { "p256dh": "BNc...", "auth": "tBH..." } },
+  "timezone": "Asia/Kolkata"
+}`,
+        },
+        { label: '200', language: 'json', code: `{ "success": true, "data": { "updated": 1 } }` },
+      ]}
+    />
+    <Prose>
+      <p>
+        Plain JSON (the service worker has no keys); the old endpoint is the proof. Every active
+        device of the app with that endpoint moves to the new subscription, keeping its user, topics
+        and properties. No match answers <code>device.not-found</code> (404).
+      </p>
+    </Prose>
+
+    <DocHeading id="api-device-features" />
+    <Endpoint method="POST" path="/sdk/topics" />
+    <Endpoint method="POST" path="/sdk/properties" />
+    <Endpoint method="POST" path="/sdk/mute" />
+    <CodeBlock
+      samples={[
+        {
+          label: 'topics',
+          language: 'json',
+          code: `{ "publicKey": "pk_...", "externalUserId": "user_123", "endpoint": "https://...",
+  "subscribe": ["offers"], "unsubscribe": ["tips"] }
+// → { "success": true, "data": { "topics": ["offers", "product-updates"] } }`,
+        },
+        {
+          label: 'properties',
+          language: 'json',
+          code: `{ "publicKey": "pk_...", "externalUserId": "user_123",
+  "properties": { "plan": "pro", "beta": null }, "replace": false }
+// → { "success": true, "data": { "properties": { "plan": "pro" } } }`,
+        },
+        {
+          label: 'mute',
+          language: 'json',
+          code: `{ "publicKey": "pk_...", "externalUserId": "user_123", "until": "2026-12-25T08:00:00Z" }
+// → { "success": true, "data": { "mutedUntil": "2026-12-25T08:00:00.000Z" } }`,
+        },
+      ]}
+    />
+    <Prose>
+      <p>
+        Payloads before encryption: the body is <code>{'{ appId, payload }'}</code> encrypted with
+        the <strong>public key</strong>, like register-device. With <code>endpoint</code> only that
+        device changes, otherwise every active device of the user. Empty topic arrays just read;{' '}
+        <code>null</code> deletes a property; <code>until: null</code> or a past time unmutes (at
+        most 30 days ahead).
+      </p>
+    </Prose>
+
+    <DocHeading id="api-inbox" />
+    <Endpoint method="POST" path="/sdk/inbox" />
+    <Endpoint method="POST" path="/sdk/inbox/read" />
+    <CodeBlock
+      samples={[
+        {
+          label: 'inbox',
+          language: 'json',
+          code: `{ "publicKey": "pk_...", "externalUserId": "user_123", "userHash": "9f2c...", "limit": 20 }
+// → { "success": true, "data": { "items": [ ... ], "unreadCount": 3 } }`,
+        },
+        {
+          label: 'inbox/read',
+          language: 'json',
+          code: `{ "publicKey": "pk_...", "externalUserId": "user_123", "userHash": "9f2c...",
+  "notificationIds": [4821] }
+// → { "success": true, "data": { "unreadCount": 2 } }`,
+        },
+      ]}
+    />
+    <Prose>
+      <p>
+        Encrypted with the public key, plus the <DocLink to="inbox-hash">user hash</DocLink>: lower
+        case hex HMAC-SHA256 of <code>externalUserId</code> keyed with the secret key. A wrong hash
+        answers <code>inbox.invalid-user-hash</code> (401). <code>before</code> pages by
+        notification id; leaving out <code>notificationIds</code> marks everything read.
+      </p>
+    </Prose>
+
+    <DocHeading id="api-batch" />
+    <Endpoint method="POST" path="/push/batch" />
+    <CodeBlock
+      samples={[
+        {
+          label: 'Payload before encryption',
+          language: 'json',
+          code: `{
+  "messages": [
+    { "notification": { "title": "Hi Asha" }, "targets": { "externalUserIds": ["asha"] } },
+    { "notification": { "title": "Sale" }, "targets": { "topics": ["offers"] },
+      "options": { "urgency": "low" }, "idempotencyKey": "sale-2026-12" }
+  ]
+}`,
+        },
+        {
+          label: '200',
+          language: 'json',
+          code: `{
+  "success": true,
+  "data": {
+    "results": [
+      { "index": 0, "success": true, "notificationId": 4822 },
+      { "index": 1, "success": false, "errorCode": "common.validation-error", "message": "..." }
+    ]
+  }
+}`,
+        },
+      ]}
+    />
+    <Prose>
+      <p>
+        Encrypted with the <strong>secret key</strong>, like <code>/push/send</code>. Each message
+        has the send fields. At most 100 (<code>push.batch-too-large</code>, 400).
+      </p>
+    </Prose>
+
+    <DocHeading id="api-status" />
+    <Endpoint method="POST" path="/push/status" />
+    <Endpoint method="POST" path="/push/cancel" />
+    <CodeBlock
+      samples={[
+        {
+          label: 'status',
+          language: 'json',
+          code: `{ "notificationId": 4821, "includeLogs": true }
+// → { "success": true, "data": {
+//      "notificationId": 4821, "status": "dispatched",
+//      "scheduledAt": null, "dispatchedAt": "...", "cancelledAt": null,
+//      "stats": { "total": 3, "pending": 0, "sent": 0, "delivered": 2, "failed": 0,
+//                 "skipped": 1, "clicked": 1, "dismissed": 0 },
+//      "logs": [ { "logId": 99231, "externalUserId": "user_123", "status": "DELIVERED", ... } ] } }`,
+        },
+        {
+          label: 'cancel',
+          language: 'json',
+          code: `{ "notificationId": 4830 }
+// → { "success": true, "data": { "notificationId": 4830, "cancelled": true } }`,
+        },
+      ]}
+    />
+    <Prose>
+      <p>
+        Both are encrypted with the secret key. <code>status</code> is <code>cancelled</code>,{' '}
+        <code>scheduled</code> (in the future and not sent), <code>dispatched</code> or{' '}
+        <code>pending</code>. Cancel works only on scheduled notifications that have not been sent,
+        otherwise <code>notification.not-cancellable</code> (409).
+      </p>
+    </Prose>
 
     <DocHeading id="api-health" />
     <Endpoint method="GET" path="/health" />

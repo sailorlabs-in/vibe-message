@@ -18,6 +18,7 @@ import {
   CryptoController,
   PushController,
   SdkController,
+  SdkInboxController,
   SystemController,
   UsersController,
 } from './controllers';
@@ -44,6 +45,7 @@ import {
     AppsController,
     PushController,
     SdkController,
+    SdkInboxController,
     AdminController,
     SystemController,
     CronJobsController,

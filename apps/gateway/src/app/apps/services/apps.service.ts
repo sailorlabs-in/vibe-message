@@ -1,11 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { InjectRepository } from '@nestjs/typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { generateAppId, generateSecretKey } from '@vibe-message/common';
 import { App, AppMember, User } from '@vibe-message/database';
 import { RedisService } from '@vibe-message/redis';
-import { ErrorCodes, UserRole, UserStatus } from '@vibe-message/shared-constants';
-import { Brackets, Repository } from 'typeorm';
+import {
+  ErrorCodes,
+  NotificationLogStatus,
+  SdkLimits,
+  UserRole,
+  UserStatus,
+} from '@vibe-message/shared-constants';
+import { Brackets, DataSource, Repository } from 'typeorm';
 
 import { CustomExceptionFactory } from '../../common/exceptions/custom-exception.factory';
 import { EmailService } from '../../email/services/email.service';
@@ -24,6 +30,92 @@ import type {
 
 const APP_CACHE_TTL_MS = 3_600_000; // 1 hour
 
+/** Delivery settings of an app (SDK 1.2), editable through PATCH /apps/:id. */
+export interface AppDeliverySettingsUpdate {
+  /** 'HH:MM' (24 h) or null; set together with `quiet_hours_end`. */
+  quiet_hours_start?: string | null;
+  quiet_hours_end?: string | null;
+  /** 1..SdkLimits.MAX_FREQUENCY_CAP_PER_DAY or null (no cap). */
+  frequency_cap_per_day?: number | null;
+}
+
+/** Log counts of one notification: per current log status, plus engagement. */
+export interface NotificationListStats {
+  total: number;
+  pending: number;
+  sent: number;
+  delivered: number;
+  failed: number;
+  skipped: number;
+  clicked: number;
+  dismissed: number;
+}
+
+const EMPTY_STATS: NotificationListStats = {
+  total: 0,
+  pending: 0,
+  sent: 0,
+  delivered: 0,
+  failed: 0,
+  skipped: 0,
+  clicked: 0,
+  dismissed: 0,
+};
+
+const invalidSetting = (message: string) =>
+  CustomExceptionFactory.create(ErrorCodes.VALIDATION_ERROR, message);
+
+/** Normalises one quiet-hours value: undefined = unchanged, '' or null = off. */
+function parseTimeOfDay(field: string, value: unknown): string | null | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (value === null || value === '') {
+    return null;
+  }
+  if (typeof value !== 'string' || !SdkLimits.TIME_OF_DAY_PATTERN.test(value)) {
+    throw invalidSetting(`${field} must be a time of day as HH:MM (24 h) or null`);
+  }
+  return value;
+}
+
+/** Applies validated delivery settings to the app entity (mutates it). */
+function applyDeliverySettings(app: App, data: AppDeliverySettingsUpdate): void {
+  const start = parseTimeOfDay('quiet_hours_start', data.quiet_hours_start);
+  const end = parseTimeOfDay('quiet_hours_end', data.quiet_hours_end);
+
+  if (start !== undefined || end !== undefined) {
+    const nextStart = start !== undefined ? start : app.quiet_hours_start;
+    const nextEnd = end !== undefined ? end : app.quiet_hours_end;
+    if ((nextStart === null) !== (nextEnd === null)) {
+      throw invalidSetting(
+        'quiet_hours_start and quiet_hours_end must both be set or both be null'
+      );
+    }
+    if (nextStart !== null && nextStart === nextEnd) {
+      throw invalidSetting('quiet_hours_start and quiet_hours_end must be different');
+    }
+    app.quiet_hours_start = nextStart;
+    app.quiet_hours_end = nextEnd;
+  }
+
+  const cap = data.frequency_cap_per_day;
+  if (cap !== undefined) {
+    if (
+      cap !== null &&
+      (typeof cap !== 'number' ||
+        !Number.isInteger(cap) ||
+        cap < 1 ||
+        cap > SdkLimits.MAX_FREQUENCY_CAP_PER_DAY)
+    ) {
+      throw invalidSetting(
+        `frequency_cap_per_day must be an integer from 1 to ${SdkLimits.MAX_FREQUENCY_CAP_PER_DAY} or null`
+      );
+    }
+    app.frequency_cap_per_day = cap;
+  }
+}
+
 /** App CRUD, sharing (members) and credential checks for the public APIs. */
 @Injectable()
 export class AppsService {
@@ -38,7 +130,9 @@ export class AppsService {
     private readonly appMemberRepository: Repository<AppMember>,
     private readonly redisService: RedisService,
     private readonly emailService: EmailService,
-    private readonly configService: ConfigService
+    private readonly configService: ConfigService,
+    @InjectDataSource()
+    private readonly dataSource: DataSource
   ) {}
 
   private getCacheKey(publicAppId: string): string {
@@ -216,7 +310,7 @@ export class AppsService {
     publicAppId: string,
     userId: number,
     role: UserRole,
-    data: UpdateAppRequest
+    data: UpdateAppRequest & AppDeliverySettingsUpdate
   ): Promise<App> {
     const { app, currentUserRole } = await this.checkAppAccessAndRole(publicAppId, userId, role);
 
@@ -249,10 +343,56 @@ export class AppsService {
     if (data.retention_days !== undefined) {
       app.retention_days = data.retention_days;
     }
+    applyDeliverySettings(app, data);
 
     const saved = await this.appRepository.save(app);
     await this.invalidateCache(publicAppId);
     return saved;
+  }
+
+  /**
+   * Log counts of each given notification, from one grouped query over
+   * notification_logs. Ids without logs get zero counts.
+   */
+  async getNotificationStats(
+    notificationIds: number[]
+  ): Promise<Map<number, NotificationListStats>> {
+    const stats = new Map<number, NotificationListStats>();
+    if (notificationIds.length === 0) {
+      return stats;
+    }
+
+    const countStatus = (status: string, alias: string) =>
+      `COUNT(*) FILTER (WHERE l.status = '${status}') AS "${alias}"`;
+    const rows: Array<Record<string, string | number>> = await this.dataSource
+      .createQueryBuilder()
+      .select('l.notification_id', 'notification_id')
+      .addSelect('COUNT(*)', 'total')
+      .addSelect(countStatus(NotificationLogStatus.PENDING, 'pending'))
+      .addSelect(countStatus(NotificationLogStatus.SENT, 'sent'))
+      .addSelect(countStatus(NotificationLogStatus.DELIVERED, 'delivered'))
+      .addSelect(countStatus(NotificationLogStatus.FAILED, 'failed'))
+      .addSelect(countStatus(NotificationLogStatus.SKIPPED, 'skipped'))
+      .addSelect('COUNT(l.clicked_at)', 'clicked')
+      .addSelect('COUNT(l.dismissed_at)', 'dismissed')
+      .from('notification_logs', 'l')
+      .where('l.notification_id IN (:...ids)', { ids: notificationIds })
+      .groupBy('l.notification_id')
+      .getRawMany();
+
+    for (const row of rows) {
+      const entry = { ...EMPTY_STATS };
+      for (const key of Object.keys(EMPTY_STATS) as (keyof NotificationListStats)[]) {
+        entry[key] = Number(row[key] ?? 0);
+      }
+      stats.set(Number(row['notification_id']), entry);
+    }
+    for (const id of notificationIds) {
+      if (!stats.has(id)) {
+        stats.set(id, { ...EMPTY_STATS });
+      }
+    }
+    return stats;
   }
 
   async rotateAppSecret(publicAppId: string, userId: number, role: UserRole): Promise<App> {

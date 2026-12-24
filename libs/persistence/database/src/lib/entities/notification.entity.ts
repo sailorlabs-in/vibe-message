@@ -37,6 +37,22 @@ export class Notification {
   @Column({ name: 'dispatched_at', type: 'timestamp', nullable: true })
   dispatched_at!: Date | null;
 
+  /** JSON array of topics; only devices subscribed to one of them receive the push. */
+  @Column({ name: 'target_topics', type: 'text', nullable: true })
+  target_topics!: string | null;
+
+  /** JSON object of property filters (see `PushTargets.properties`). */
+  @Column({ name: 'target_properties', type: 'text', nullable: true })
+  target_properties!: string | null;
+
+  /** JSON `PushDeliveryOptions` (ttl, urgency, collapseKey). */
+  @Column({ name: 'options_json', type: 'text', nullable: true })
+  options_json!: string | null;
+
+  /** Set when a scheduled notification was cancelled before it was sent. */
+  @Column({ name: 'cancelled_at', type: 'timestamp', nullable: true })
+  cancelled_at!: Date | null;
+
   @Column({ name: 'created_by', type: 'int', nullable: true })
   created_by!: number | null;
 

@@ -127,6 +127,86 @@ export const DOC_GROUPS: DocGroup[] = [
     ],
   },
   {
+    title: 'SDK features',
+    sections: [
+      {
+        id: 'subscriptions',
+        title: 'Subscriptions and users',
+        subsections: [
+          s('sub-support', 'Support and permission'),
+          s('sub-refresh', 'Subscription refresh'),
+          s('sub-login', 'Login and logout'),
+          s('sub-clicks', 'Click handling'),
+        ],
+      },
+      {
+        id: 'targeting',
+        title: 'Topics, properties and mute',
+        subsections: [
+          s('tgt-topics', 'Topics'),
+          s('tgt-properties', 'Properties'),
+          s('tgt-server', 'Targeting from the server'),
+          s('tgt-mute', 'Mute'),
+        ],
+      },
+      {
+        id: 'rich',
+        title: 'Rich notifications',
+        subsections: [s('rich-actions', 'Action buttons'), s('rich-fields', 'Other rich fields')],
+      },
+      {
+        id: 'delivery-options',
+        title: 'Delivery options',
+        subsections: [
+          s('opt-headers', 'TTL, urgency and collapse key'),
+          s('opt-idempotency', 'Idempotency'),
+          s('opt-batch', 'sendEach'),
+          s('opt-status', 'Status and stats'),
+          s('opt-cancel', 'cancelScheduled'),
+          s('opt-quiet', 'Quiet hours and frequency cap'),
+        ],
+      },
+      {
+        id: 'inbox',
+        title: 'In-app inbox',
+        subsections: [
+          s('inbox-hash', 'The user hash'),
+          s('inbox-client', 'Reading the inbox'),
+          s('inbox-widget', 'Inbox widget'),
+        ],
+      },
+      {
+        id: 'widgets',
+        title: 'UI widgets',
+        subsections: [
+          s('ui-soft-ask', 'Soft-ask prompt'),
+          s('ui-preferences', 'Preference center'),
+          s('ui-toasts', 'Foreground toasts'),
+          s('ui-ios', 'iOS install guide'),
+        ],
+      },
+      {
+        id: 'react-bindings',
+        title: 'React bindings',
+        subsections: [
+          s('react-provider', 'VibeProvider'),
+          s('react-hooks', 'Hooks'),
+          s('react-components', 'Components'),
+        ],
+      },
+      {
+        id: 'cli',
+        title: 'CLI',
+        subsections: [s('cli-init', 'init'), s('cli-test', 'test'), s('cli-doctor', 'doctor')],
+      },
+      {
+        id: 'upgrading',
+        title: 'Upgrading from 1.1',
+        subsections: [s('upgrade-steps', 'Steps'), s('upgrade-compat', 'What stays the same')],
+      },
+    ],
+  },
+  {
     title: 'Platform',
     sections: [
       {
@@ -264,6 +344,12 @@ export const DOC_GROUPS: DocGroup[] = [
           s('api-unregister', 'POST /sdk/unregister-device'),
           s('api-send', 'POST /push/send'),
           s('api-track', 'POST /sdk/track'),
+          s('api-track-event', 'POST /sdk/track-event'),
+          s('api-refresh', 'POST /sdk/refresh-subscription'),
+          s('api-device-features', 'POST /sdk/topics, properties, mute'),
+          s('api-inbox', 'POST /sdk/inbox'),
+          s('api-batch', 'POST /push/batch'),
+          s('api-status', 'POST /push/status and cancel'),
           s('api-health', 'GET /health'),
           s('api-license', 'GET /user/verify-license'),
         ],

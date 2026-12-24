@@ -27,6 +27,7 @@ import {
   Panel,
   PanelBody,
   PanelHeader,
+  Select,
   StatusBadge,
   Table,
   TBody,
@@ -37,9 +38,9 @@ import {
 } from '@/components/ui';
 import { gsap, useGSAP, DUR, motion } from '@/lib/gsap';
 import { formatDateTime, isAppAccessError } from './AppDetailsShared';
+import { SubscriberTraits, isMuted } from './SubscriberTraits';
 
-/** A subscriber row; `timezone` is shown when the API includes it. */
-type SubscriberRow = Subscriber & { timezone?: string | null };
+type SubscriberRow = Subscriber;
 
 interface SubscribersProps {
   appId: string;
@@ -61,29 +62,49 @@ export const Subscribers: React.FC<SubscribersProps> = ({ appId }) => {
   const results = useRef<HTMLDivElement>(null);
   const lastView = useRef<string | null>(null);
   const [query, setQuery] = useState('');
+  const [topic, setTopic] = useState('');
   const [page, setPage] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const allTopics = useMemo(
+    () => Array.from(new Set(subscribers.flatMap((s) => s.topics ?? []))).sort(),
+    [subscribers]
+  );
+  // A topic that no longer exists (devices removed) stops filtering.
+  const topicFilter = allTopics.includes(topic) ? topic : '';
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) {
-      return subscribers;
-    }
-    return subscribers.filter(
-      (s) =>
+    return subscribers.filter((s) => {
+      if (topicFilter && !(s.topics ?? []).includes(topicFilter)) {
+        return false;
+      }
+      if (!q) {
+        return true;
+      }
+      return (
         s.external_user_id.toLowerCase().includes(q) ||
         String(s.id) === q.replace(/^#/, '') ||
-        (s.platform ?? '').toLowerCase().includes(q)
-    );
-  }, [subscribers, query]);
+        (s.platform ?? '').toLowerCase().includes(q) ||
+        (s.topics ?? []).some((t) => t.toLowerCase().includes(q)) ||
+        Object.entries(s.properties ?? {}).some(([k, v]) =>
+          `${k}=${String(v)}`.toLowerCase().includes(q)
+        )
+      );
+    });
+  }, [subscribers, query, topicFilter]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
   const rows = filtered.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
   const showTimezone = subscribers.some((s) => !!s.timezone);
+  const showTraits = subscribers.some(
+    (s) => (s.topics?.length ?? 0) > 0 || Object.keys(s.properties ?? {}).length > 0
+  );
+  const mutedCount = subscribers.filter((s) => isMuted(s.muted_until)).length;
   const activeCount = subscribers.filter((s) => s.is_active).length;
   const userCount = new Set(subscribers.map((s) => s.external_user_id)).size;
-  const view = `${query.trim().toLowerCase()}|${safePage}`;
+  const view = `${query.trim().toLowerCase()}|${topicFilter}|${safePage}`;
 
   // A new search or page crossfades the results instead of jumping.
   useGSAP(
@@ -169,7 +190,7 @@ export const Subscribers: React.FC<SubscribersProps> = ({ appId }) => {
 
   const summary = !loaded
     ? 'Loading devices'
-    : `${subscribers.length.toLocaleString()} ${subscribers.length === 1 ? 'device' : 'devices'} for ${userCount.toLocaleString()} ${userCount === 1 ? 'user' : 'users'}. Devices appear here after your site calls registerDevice.`;
+    : `${subscribers.length.toLocaleString()} ${subscribers.length === 1 ? 'device' : 'devices'} for ${userCount.toLocaleString()} ${userCount === 1 ? 'user' : 'users'}${mutedCount ? `, ${mutedCount.toLocaleString()} muted` : ''}. Devices appear here after your site calls registerDevice.`;
 
   return (
     <div ref={root} className="min-w-0">
@@ -213,8 +234,8 @@ export const Subscribers: React.FC<SubscribersProps> = ({ appId }) => {
         )}
 
         {subscribers.length > 0 && (
-          <div className="border-b border-line px-5 py-3">
-            <label className="relative block max-w-sm">
+          <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
+            <label className="relative block min-w-[12rem] max-w-sm flex-1">
               <span className="sr-only">Search devices</span>
               <RiSearchLine
                 size={16}
@@ -228,10 +249,29 @@ export const Subscribers: React.FC<SubscribersProps> = ({ appId }) => {
                   setQuery(e.target.value);
                   setPage(0);
                 }}
-                placeholder="Search by user id, device or browser"
+                placeholder="Search by user id, browser, topic or property"
                 className="pl-9"
               />
             </label>
+            {allTopics.length > 0 && (
+              <label className="block w-full sm:w-52">
+                <span className="sr-only">Filter by topic</span>
+                <Select
+                  value={topicFilter}
+                  onChange={(e) => {
+                    setTopic(e.target.value);
+                    setPage(0);
+                  }}
+                >
+                  <option value="">All topics</option>
+                  {allTopics.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            )}
           </div>
         )}
 
@@ -272,10 +312,17 @@ export const Subscribers: React.FC<SubscribersProps> = ({ appId }) => {
             <EmptyState
               icon={<RiSearchLine size={22} />}
               title="No devices match your search"
-              description="Check the user id, or clear the search to see every device."
+              description="Check the user id or topic, or clear the filters to see every device."
               action={
-                <Button variant="secondary" size="sm" onClick={() => setQuery('')}>
-                  Clear search
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setQuery('');
+                    setTopic('');
+                  }}
+                >
+                  Clear filters
                 </Button>
               }
             />
@@ -287,6 +334,7 @@ export const Subscribers: React.FC<SubscribersProps> = ({ appId }) => {
                     <TH>External user id</TH>
                     <TH>Browser</TH>
                     <TH>Status</TH>
+                    {showTraits && <TH className="hidden md:table-cell">Topics and properties</TH>}
                     {showTimezone && <TH className="hidden lg:table-cell">Timezone</TH>}
                     <TH className="hidden sm:table-cell">Registered</TH>
                     <TH className="hidden md:table-cell">Last updated</TH>
@@ -308,8 +356,26 @@ export const Subscribers: React.FC<SubscribersProps> = ({ appId }) => {
                         <Badge>{s.platform || 'Web Push'}</Badge>
                       </TD>
                       <TD>
-                        <StatusBadge status={s.is_active ? 'ACTIVE' : 'INACTIVE'} />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge status={s.is_active ? 'ACTIVE' : 'INACTIVE'} />
+                          {isMuted(s.muted_until) && (
+                            <span title={`Muted until ${formatDateTime(s.muted_until)}`}>
+                              <Badge tone="signal">
+                                Muted until {formatDateTime(s.muted_until)}
+                              </Badge>
+                            </span>
+                          )}
+                        </div>
                       </TD>
+                      {showTraits && (
+                        <TD className="hidden max-w-[20rem] md:table-cell">
+                          <SubscriberTraits
+                            topics={s.topics}
+                            properties={s.properties}
+                            activeTopic={topicFilter}
+                          />
+                        </TD>
+                      )}
                       {showTimezone && (
                         <TD className="hidden whitespace-nowrap text-ink-soft lg:table-cell">
                           {s.timezone || 'Unknown'}
