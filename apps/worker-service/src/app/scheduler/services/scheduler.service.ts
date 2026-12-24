@@ -103,13 +103,15 @@ export class SchedulerService {
     const now = new Date();
     const since = new Date(now.getTime() - 24 * 60 * 60 * 1000); // 24 hours ago
 
-    // Only fetch scheduled notifications that have NOT yet been dispatched
+    // Only fetch scheduled notifications that have NOT yet been dispatched or cancelled
     const notifications = await this.notificationRepo
       .createQueryBuilder('n')
       .where('n.scheduled_at IS NOT NULL')
       .andWhere('n.scheduled_at <= :now', { now })
       .andWhere('n.scheduled_at >= :since', { since })
       .andWhere('n.dispatched_at IS NULL')
+      // A cancelled scheduled push is never sent.
+      .andWhere('n.cancelled_at IS NULL')
       .getMany();
 
     for (const notification of notifications) {
@@ -120,7 +122,7 @@ export class SchedulerService {
         .createQueryBuilder()
         .update(Notification)
         .set({ dispatched_at: now })
-        .where('id = :id AND dispatched_at IS NULL', { id })
+        .where('id = :id AND dispatched_at IS NULL AND cancelled_at IS NULL', { id })
         .execute();
       if (!claim.affected) {
         continue;

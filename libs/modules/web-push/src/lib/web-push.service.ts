@@ -15,6 +15,15 @@ export interface VapidKeyPair {
 export type WebPushSubscription = webpush.PushSubscription;
 export type WebPushSendResult = webpush.SendResult;
 
+/** Per-message Web Push transport options (all optional; omitted = web-push defaults). */
+export interface WebPushSendOptions {
+  /** Seconds the push service keeps the message for an offline device. */
+  TTL?: number;
+  urgency?: webpush.Urgency;
+  /** `Topic` header: a newer message with the same topic replaces an undelivered older one. */
+  topic?: string;
+}
+
 /**
  * Sends Web Push messages with one VAPID key pair for the whole deployment.
  *
@@ -53,12 +62,23 @@ export class WebPushService implements OnModuleInit {
   /** Signs and sends one push message. Rejects with web-push's `WebPushError`. */
   async sendNotification(
     subscription: WebPushSubscription,
-    payload: string
+    payload: string,
+    options?: WebPushSendOptions
   ): Promise<WebPushSendResult> {
     const keys = await this.getKeys();
-    return webpush.sendNotification(subscription, payload, {
+    const requestOptions: webpush.RequestOptions = {
       vapidDetails: { subject: this.subject, ...keys },
-    });
+    };
+    if (options?.TTL !== undefined) {
+      requestOptions.TTL = options.TTL;
+    }
+    if (options?.urgency) {
+      requestOptions.urgency = options.urgency;
+    }
+    if (options?.topic) {
+      requestOptions.topic = options.topic;
+    }
+    return webpush.sendNotification(subscription, payload, requestOptions);
   }
 
   private getKeys(): Promise<VapidKeyPair> {
