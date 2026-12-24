@@ -42,6 +42,25 @@ for (const metric of metrics) {
   );
 }
 
+// In GitHub Actions, also show the table on the run's summary page.
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const rows = metrics.map((metric) => {
+    const { pct, covered, total: count } = total[metric];
+    const min = thresholds[metric];
+    const ok = min === undefined || pct >= min;
+    return `| ${ok ? '✅' : '❌'} | ${metric} | ${pct}% | ${covered}/${count} | ${min !== undefined ? `${min}%` : '-'} |`;
+  });
+  const markdown = [
+    `### E2E coverage ${failed ? 'below threshold' : 'passed'}`,
+    '',
+    '| | Metric | Covered | Count | Minimum |',
+    '| - | - | - | - | - |',
+    ...rows,
+    '',
+  ].join('\n');
+  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`);
+}
+
 if (failed) {
   console.error('\nCoverage check failed: one or more metrics are below threshold.');
   process.exit(1);
