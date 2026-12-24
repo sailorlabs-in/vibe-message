@@ -614,7 +614,7 @@ The service worker created by `npx vibe-message init` receives the same `baseUrl
 
 ## Developing the SDK
 
-The SDK source lives in the [vibe-message monorepo](https://github.com/TuathaDeLugh/vibe-message) at `libs/sdk` (Nx project and npm package `vibe-message`). The dashboard (`apps/frontend`) and the demo (`apps/notification-demo`) consume it as a workspace package.
+The SDK source lives in the [vibe-message monorepo](https://github.com/sailorlabs-in/vibe-message) at `libs/sdk` (Nx project and npm package `vibe-message`). The dashboard (`apps/frontend`) and the demo (`apps/notification-demo`) consume it as a workspace package.
 
 ```bash
 npm install                    # from the repo root
@@ -623,7 +623,7 @@ npx nx build vibe-message      # rollup build into libs/sdk/dist
 
 - `src/client.ts`: browser client; `src/serverClient.ts`: Node.js client; `src/ui/`: widgets; `src/react/`: the `vibe-message/react` subpath; `src/utils/crypto.ts`: AES payload encryption; `bin/vibe-message.js`: the CLI; `bin/sw-template.js`: the service-worker template.
 - The routes the SDK calls and their payloads are a contract: older published versions must keep working.
-- Bump `version` in `libs/sdk/package.json` for any change to the public API or the request payloads, and update this README (it is the npm page).
+- Bump `version` in `libs/sdk/package.json` for any change to the public API or the request payloads, and update this README (it is the npm page). Pushing the version bump to `main` publishes to npm automatically via `.github/workflows/publish-sdk.yml` (Trusted Publishing).
 
 ## License
 

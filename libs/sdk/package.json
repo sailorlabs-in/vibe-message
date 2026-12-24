@@ -1,6 +1,6 @@
 {
   "name": "vibe-message",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Lightweight JavaScript SDK for web push notifications",
   "main": "dist/index.js",
   "module": "dist/index.esm.js",
@@ -56,12 +56,12 @@
   "author": "SailorLabs.in",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/TuathaDeLugh/vibe-message.git"
+    "url": "git+https://github.com/sailorlabs-in/vibe-message.git"
   },
   "bugs": {
-    "url": "https://github.com/TuathaDeLugh/vibe-message/issues"
+    "url": "https://github.com/sailorlabs-in/vibe-message/issues"
   },
-  "homepage": "https://github.com/TuathaDeLugh/vibe-message#readme",
+  "homepage": "https://github.com/sailorlabs-in/vibe-message#readme",
   "license": "MIT",
   "devDependencies": {
     "@rollup/plugin-typescript": "^11.1.5",
