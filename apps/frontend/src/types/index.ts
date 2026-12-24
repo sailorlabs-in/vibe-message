@@ -31,6 +31,12 @@ export interface App {
   secret_key: string;
   is_active: boolean;
   retention_days: number | null;
+  /** Quiet hours start, 'HH:MM' in each subscriber's local time. Both null = off. */
+  quiet_hours_start?: string | null;
+  /** Quiet hours end, 'HH:MM' (may be earlier than the start: the window wraps midnight). */
+  quiet_hours_end?: string | null;
+  /** Most visible pushes one device gets per local day; null = no cap. */
+  frequency_cap_per_day?: number | null;
   created_at: string;
   updated_at: string;
 }

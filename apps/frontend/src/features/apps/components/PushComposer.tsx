@@ -21,6 +21,22 @@ import {
 import { PushPreview, type PushReceipt } from './PushPreview';
 import { PushIconPicker, type PushIconMode } from './PushIconPicker';
 import { formatPushDateTime, isHttpUrl, parseUserIds, relativeTime } from './PushUtils';
+import {
+  ComposerDisclosure,
+  PushButtonsSection,
+  PushDeliveryOptionsSection,
+  PushDisplaySection,
+  type AdvancedChange,
+} from './PushAdvanced';
+import { PushAudienceFilters } from './PushAudienceFilters';
+import {
+  advancedCounts,
+  buildAdvanced,
+  emptyAdvanced,
+  matchesAudience,
+  type AdvancedDraft,
+  type AdvancedErrors,
+} from './PushAdvancedUtils';
 
 interface PushComposerProps {
   appId: string;
@@ -86,21 +102,52 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
   const [timezoneMode, setTimezoneMode] = useState<TimezoneMode>('local');
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [receipt, setReceipt] = useState<PushReceipt | null>(null);
+  const [adv, setAdv] = useState<AdvancedDraft>(emptyAdvanced);
+  const [advErrors, setAdvErrors] = useState<AdvancedErrors>({});
 
   const disabled = isViewer || loading;
 
   const ids = useMemo(() => parseUserIds(userIds), [userIds]);
+  const filterProps = useMemo(
+    () => adv.properties.filter((p) => p.name.trim() && p.value.trim()),
+    [adv.properties]
+  );
+  const hasFilters = adv.topics.length > 0 || filterProps.length > 0;
   const reach = useMemo(() => {
     if (!devices) {
       return null;
     }
-    const active = devices.filter((d) => d.is_active);
-    if (targetType === 'all') {
-      return active.length;
+    // Gateways older than SDK 1.2 list no topics or properties: no estimate then.
+    if (
+      (adv.topics.length && devices.some((d) => !Array.isArray(d.topics))) ||
+      (filterProps.length && devices.some((d) => !d.properties))
+    ) {
+      return null;
     }
-    const wanted = new Set(ids);
-    return active.filter((d) => wanted.has(d.external_user_id)).length;
-  }, [devices, targetType, ids]);
+    const wanted = targetType === 'all' ? null : new Set(ids);
+    return devices.filter((d) => d.is_active && matchesAudience(d, wanted, adv.topics, filterProps))
+      .length;
+  }, [devices, targetType, ids, adv.topics, filterProps]);
+  const counts = advancedCounts(adv);
+  const sectionHasError = (prefixes: string[]) =>
+    Object.keys(advErrors).some((k) => prefixes.some((p) => k.startsWith(p)));
+
+  const changeAdv: AdvancedChange = (patch, clear) => {
+    setAdv((prev) => ({ ...prev, ...patch }));
+    if (clear?.length) {
+      setAdvErrors((prev) => {
+        if (!clear.some((k) => prev[k])) {
+          return prev;
+        }
+        const next = { ...prev };
+        clear.forEach((k) => delete next[k]);
+        return next;
+      });
+    }
+    if (receipt) {
+      setReceipt(null);
+    }
+  };
 
   const scheduleDate = useMemo(
     () => resolveSchedule(scheduledDate, scheduledTime, timezoneMode),
@@ -145,11 +192,14 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
     setScheduledTime('09:00');
     setTimezoneMode('local');
     setErrors({});
+    setAdv(emptyAdvanced());
+    setAdvErrors({});
   };
 
   const validate = (): {
     body: PushRequestBody | null;
     errors: Partial<Record<FieldKey, string>>;
+    advErrors: AdvancedErrors;
   } => {
     const next: Partial<Record<FieldKey, string>> = {};
 
@@ -202,8 +252,10 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
       }
     }
 
-    if (Object.keys(next).length > 0) {
-      return { body: null, errors: next };
+    const advanced = buildAdvanced(adv, silent);
+
+    if (Object.keys(next).length > 0 || Object.keys(advanced.errors).length > 0) {
+      return { body: null, errors: next, advErrors: advanced.errors };
     }
 
     const request: PushRequestBody = {
@@ -215,15 +267,23 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
         click_action: click || undefined,
         data: parsedData as PushRequestBody['notification']['data'],
         silent: silent || undefined,
+        ...advanced.notification,
       },
     };
+    const targets: NonNullable<PushRequestBody['targets']> = { ...advanced.targets };
     if (targetType === 'specific') {
-      request.targets = { externalUserIds: ids };
+      targets.externalUserIds = ids;
+    }
+    if (Object.keys(targets).length > 0) {
+      request.targets = targets;
+    }
+    if (advanced.options) {
+      request.options = advanced.options;
     }
     if (scheduledAt) {
       request.scheduledAt = scheduledAt;
     }
-    return { body: request, errors: {} };
+    return { body: request, errors: {}, advErrors: {} };
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -233,8 +293,9 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
     }
     const result = validate();
     setErrors(result.errors);
+    setAdvErrors(result.advErrors);
     if (!result.body) {
-      const first = Object.values(result.errors)[0];
+      const first = Object.values(result.errors)[0] ?? Object.values(result.advErrors)[0];
       toast.error(first || 'Check the highlighted fields');
       return;
     }
@@ -246,9 +307,11 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
       image: image.trim(),
       silent,
       data: customData,
+      actions: silent ? undefined : result.body.notification.actions,
     };
     const scheduledFor = result.body.scheduledAt ? new Date(result.body.scheduledAt) : null;
     const audience = targetType === 'all' ? null : ids;
+    const filtered = hasFilters;
 
     try {
       await sendPush({ appId, body: result.body }).unwrap();
@@ -274,7 +337,9 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
             n === null
               ? audience
                 ? `Sent to {n} user${audience.length === 1 ? '' : 's'}`
-                : 'Sent to all devices'
+                : filtered
+                  ? 'Sent to matching devices'
+                  : 'Sent to all devices'
               : `Sent to {n} device${n === 1 ? '' : 's'}`,
           count: n === null ? (audience ? audience.length : null) : n,
           detail:
@@ -305,14 +370,18 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
         })} UTC), ${relativeTime(scheduleDate)}.`
       : null;
 
+  const filterNote = hasFilters ? ' Narrowed by the audience filters below.' : '';
   const reachText =
-    reach === null
+    (reach === null
       ? targetType === 'all'
-        ? 'Every active device registered for this app.'
+        ? hasFilters
+          ? 'Active devices that match the filters.'
+          : 'Every active device registered for this app.'
         : `${ids.length} user id${ids.length === 1 ? '' : 's'}.`
       : targetType === 'all'
         ? `Reaches ${reach} active device${reach === 1 ? '' : 's'}.`
-        : `${ids.length} user id${ids.length === 1 ? '' : 's'}, ${reach} active device${reach === 1 ? '' : 's'}.`;
+        : `${ids.length} user id${ids.length === 1 ? '' : 's'}, ${reach} active device${reach === 1 ? '' : 's'}.`) +
+    filterNote;
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(19rem,24rem)] lg:items-start">
@@ -545,14 +614,85 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
               </div>
             )}
           </section>
+
+          <div>
+            <div className="px-5 pt-5">
+              <h3 className="text-sm font-bold text-ink">Advanced</h3>
+              <p className="mt-0.5 text-xs text-ink-muted">
+                Optional. Leave these closed to send exactly what you see in the preview.
+              </p>
+            </div>
+            <div className="divide-y divide-line">
+              {!silent && (
+                <ComposerDisclosure
+                  title="Buttons"
+                  description="Up to two action buttons on the notification."
+                  count={counts.buttons}
+                  forceOpen={sectionHasError(['action'])}
+                >
+                  <PushButtonsSection
+                    draft={adv}
+                    onChange={changeAdv}
+                    errors={advErrors}
+                    disabled={disabled}
+                  />
+                </ComposerDisclosure>
+              )}
+              {!silent && (
+                <ComposerDisclosure
+                  title="Display"
+                  description="Badge, replacing earlier notifications, staying on screen."
+                  count={counts.display}
+                  forceOpen={sectionHasError(['badge'])}
+                >
+                  <PushDisplaySection
+                    draft={adv}
+                    onChange={changeAdv}
+                    errors={advErrors}
+                    disabled={disabled}
+                  />
+                </ComposerDisclosure>
+              )}
+              <ComposerDisclosure
+                title="Delivery options"
+                description="Time to live, urgency and collapse key."
+                count={counts.delivery}
+                forceOpen={sectionHasError(['ttl', 'collapseKey'])}
+              >
+                <PushDeliveryOptionsSection
+                  draft={adv}
+                  onChange={changeAdv}
+                  errors={advErrors}
+                  disabled={disabled}
+                />
+              </ComposerDisclosure>
+              <ComposerDisclosure
+                title="Audience filters"
+                description="Only devices with these topics or properties."
+                count={counts.audience}
+                forceOpen={sectionHasError(['topics', 'prop'])}
+              >
+                <PushAudienceFilters
+                  appId={appId}
+                  draft={adv}
+                  onChange={changeAdv}
+                  errors={advErrors}
+                  disabled={disabled}
+                />
+              </ComposerDisclosure>
+            </div>
+          </div>
         </fieldset>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-canvas/60 px-5 py-4">
           <p className="text-xs text-ink-muted">
             {silent ? 'Data-only push' : 'Visible notification'} to{' '}
             {targetType === 'all'
-              ? 'all devices'
+              ? hasFilters
+                ? 'matching devices'
+                : 'all devices'
               : `${ids.length} user id${ids.length === 1 ? '' : 's'}`}
+            {targetType === 'specific' && hasFilters ? ' (filtered)' : ''}
             {deliveryMode === 'scheduled' ? ', scheduled' : ', sent now'}
           </p>
           <Button
@@ -590,6 +730,9 @@ export const PushComposer: React.FC<PushComposerProps> = ({ appId }) => {
             image,
             silent,
             data: customData,
+            actions: adv.actions
+              .filter((a) => a.title.trim())
+              .map((a) => ({ action: a.id, title: a.title })),
           }}
           receipt={receipt}
           onReceiptDone={() => setReceipt(null)}

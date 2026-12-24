@@ -3,7 +3,9 @@ import { unwrapData, unwrapList, unwrapMessage } from './transform';
 import type {
   ApiEnvelope,
   ApiMessageEnvelope,
+  CancelNotificationResult,
   MessageResult,
+  NotificationStats,
   NotificationLogEntry,
   NotificationPayloadPreview,
   NotificationRecord,
@@ -13,6 +15,30 @@ import type {
 } from './types';
 
 const notificationsUrl = (appId: string) => `/apps/${encodeURIComponent(appId)}/notifications`;
+
+const STAT_KEYS: (keyof NotificationStats)[] = [
+  'total',
+  'sent',
+  'delivered',
+  'failed',
+  'skipped',
+  'clicked',
+  'dismissed',
+];
+
+/** Aggregates can arrive as strings (Postgres COUNT); make every stat a number. */
+function normalizeRecords(records: NotificationRecord[]): NotificationRecord[] {
+  return records.map((n) => {
+    if (!n.stats) {
+      return n;
+    }
+    const stats = { ...n.stats };
+    STAT_KEYS.forEach((k) => {
+      stats[k] = Number(stats[k]) || 0;
+    });
+    return { ...n, stats };
+  });
+}
 
 /**
  * Push composer, history, scheduled list, delivery logs and payload previews.
@@ -46,14 +72,16 @@ export const notificationsApi = baseApi.injectEndpoints({
     /** GET /apps/:id/notifications: sent notifications, newest first (max 100). */
     getNotificationHistory: build.query<NotificationRecord[], string>({
       query: (appId) => notificationsUrl(appId),
-      transformResponse: (response: ApiEnvelope<NotificationRecord[]>) => unwrapList(response),
+      transformResponse: (response: ApiEnvelope<NotificationRecord[]>) =>
+        normalizeRecords(unwrapList(response)),
       providesTags: (_result, _error, appId) => [{ type: 'Notifications', id: appId }],
     }),
 
     /** GET /apps/:id/notifications?scheduled=true: future scheduled pushes, soonest first. */
     getScheduledNotifications: build.query<NotificationRecord[], string>({
       query: (appId) => ({ url: notificationsUrl(appId), params: { scheduled: 'true' } }),
-      transformResponse: (response: ApiEnvelope<NotificationRecord[]>) => unwrapList(response),
+      transformResponse: (response: ApiEnvelope<NotificationRecord[]>) =>
+        normalizeRecords(unwrapList(response)),
       providesTags: (_result, _error, appId) => [{ type: 'Notifications', id: appId }],
       // Scheduled items move to history as they fire.
       keepUnusedDataFor: CACHE_TIME.SHORT,
@@ -112,6 +140,39 @@ export const notificationsApi = baseApi.injectEndpoints({
       // The app's notification_count changes.
       invalidatesTags: (_result, error, { appId }) => (error ? [] : [{ type: 'App', id: appId }]),
     }),
+
+    /**
+     * POST /apps/:id/notifications/:nid/cancel (moderator+). Stops a scheduled push that
+     * has not gone out; the row stays, labelled cancelled. Optimistic `cancelled_at`, then
+     * the lists refetch. Fails with `notification.not-cancellable` once it was dispatched.
+     */
+    cancelNotification: build.mutation<CancelNotificationResult, NotificationRef>({
+      query: ({ appId, notificationId }) => ({
+        url: `${notificationsUrl(appId)}/${notificationId}/cancel`,
+        method: 'POST',
+      }),
+      transformResponse: (response: ApiEnvelope<CancelNotificationResult>) => unwrapData(response),
+      async onQueryStarted({ appId, notificationId }, { dispatch, queryFulfilled }) {
+        const now = new Date().toISOString();
+        const mark = (draft: NotificationRecord[]) => {
+          const row = draft.find((n) => n.id === notificationId);
+          if (row && !row.cancelled_at) {
+            row.cancelled_at = now;
+          }
+        };
+        const patches = [
+          dispatch(notificationsApi.util.updateQueryData('getNotificationHistory', appId, mark)),
+          dispatch(notificationsApi.util.updateQueryData('getScheduledNotifications', appId, mark)),
+        ];
+        try {
+          await queryFulfilled;
+        } catch {
+          patches.forEach((p) => p.undo());
+        }
+      },
+      invalidatesTags: (_result, error, { appId }) =>
+        error ? [] : [{ type: 'Notifications', id: appId }],
+    }),
   }),
   overrideExisting: false,
 });
@@ -124,7 +185,8 @@ export const {
   useGetNotificationPayloadQuery,
   useLazyGetNotificationPayloadQuery,
   useDeleteNotificationMutation,
+  useCancelNotificationMutation,
 } = notificationsApi;
 
-/** Same mutation as `useDeleteNotificationMutation`; reads better on the Scheduled tab. */
-export const useCancelScheduledNotificationMutation = useDeleteNotificationMutation;
+/** Same mutation as `useCancelNotificationMutation`; reads better on the Scheduled tab. */
+export const useCancelScheduledNotificationMutation = useCancelNotificationMutation;

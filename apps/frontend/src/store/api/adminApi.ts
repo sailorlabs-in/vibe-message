@@ -176,7 +176,7 @@ export const adminApi = baseApi.injectEndpoints({
       query: () => ({ url: '/admin/devices', method: 'DELETE' }),
       transformResponse: (response: ApiMessageEnvelope) => unwrapMessage(response),
       // Every subscriber list and every app's device_count.
-      invalidatesTags: (_result, error) => (error ? [] : ['Subscribers', 'App']),
+      invalidatesTags: (_result, error) => (error ? [] : ['Subscribers', 'Topics', 'App']),
     }),
 
     /** POST /admin/users/:id/enterprise-key: issues a licence key (cloud only, 403 self-hosted). */
