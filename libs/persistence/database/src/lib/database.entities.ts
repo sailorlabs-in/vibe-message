@@ -3,6 +3,7 @@ import { App } from './entities/app.entity';
 import { CronJobLog } from './entities/cron-job-log.entity';
 import { CronJob } from './entities/cron-job.entity';
 import { DeviceToken } from './entities/device-token.entity';
+import { DeviceTopic } from './entities/device-topic.entity';
 import { DripCampaign } from './entities/drip-campaign.entity';
 import { DripSentLog } from './entities/drip-sent-log.entity';
 import { DripStep } from './entities/drip-step.entity';
@@ -18,6 +19,7 @@ export const entities = [
   App,
   AppMember,
   DeviceToken,
+  DeviceTopic,
   Notification,
   NotificationLog,
   Warning,

@@ -64,6 +64,9 @@ export const ErrorCodes = {
   NOTIFICATION_NOT_FOUND: 'notification.not-found',
   DEVICE_NOT_FOUND: 'device.not-found',
   DRIP_CAMPAIGN_NOT_FOUND: 'drip.campaign-not-found',
+  NOTIFICATION_NOT_CANCELLABLE: 'notification.not-cancellable',
+  PUSH_BATCH_TOO_LARGE: 'push.batch-too-large',
+  INBOX_INVALID_USER_HASH: 'inbox.invalid-user-hash',
 
   // system settings
   SYSTEM_INVALID_RETENTION_DAYS: 'system.invalid-retention-days',
@@ -226,6 +229,18 @@ export const ERROR_DEFINITIONS: Record<ErrorCode, ErrorDefinition> = {
   [ErrorCodes.DRIP_CAMPAIGN_NOT_FOUND]: {
     status: 404,
     message: 'No active drip campaign found for this app',
+  },
+  [ErrorCodes.NOTIFICATION_NOT_CANCELLABLE]: {
+    status: 409,
+    message: 'Only scheduled notifications that have not been sent can be cancelled',
+  },
+  [ErrorCodes.PUSH_BATCH_TOO_LARGE]: {
+    status: 400,
+    message: 'A batch can hold at most 100 messages',
+  },
+  [ErrorCodes.INBOX_INVALID_USER_HASH]: {
+    status: 401,
+    message: 'Invalid user hash for this user',
   },
 
   // system settings

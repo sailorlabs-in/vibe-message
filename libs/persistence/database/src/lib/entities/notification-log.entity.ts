@@ -24,7 +24,7 @@ export class NotificationLog {
   device_token!: DeviceToken;
 
   @Column({ type: 'varchar', length: 20 })
-  status!: 'PENDING' | 'SENT' | 'FAILED' | 'DELIVERED';
+  status!: 'PENDING' | 'SENT' | 'FAILED' | 'DELIVERED' | 'SKIPPED';
 
   @Column({ name: 'error_message', type: 'text', nullable: true })
   error_message!: string | null;
@@ -34,4 +34,18 @@ export class NotificationLog {
 
   @Column({ name: 'delivered_at', type: 'timestamp', nullable: true })
   delivered_at!: Date | null;
+
+  @Column({ name: 'clicked_at', type: 'timestamp', nullable: true })
+  clicked_at!: Date | null;
+
+  /** Action button id when a button (not the body) was clicked. */
+  @Column({ name: 'clicked_action', type: 'varchar', length: 64, nullable: true })
+  clicked_action!: string | null;
+
+  @Column({ name: 'dismissed_at', type: 'timestamp', nullable: true })
+  dismissed_at!: Date | null;
+
+  /** Marked read in the in-app inbox. */
+  @Column({ name: 'read_at', type: 'timestamp', nullable: true })
+  read_at!: Date | null;
 }

@@ -13,6 +13,7 @@ export * from './lib/entities/warning.entity';
 export * from './lib/entities/app.entity';
 export * from './lib/entities/app-member.entity';
 export * from './lib/entities/device-token.entity';
+export * from './lib/entities/device-topic.entity';
 export * from './lib/entities/notification.entity';
 export * from './lib/entities/notification-log.entity';
 export * from './lib/entities/system-settings.entity';

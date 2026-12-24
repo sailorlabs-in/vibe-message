@@ -1,17 +1,4 @@
-export interface ServerInitOptions {
-  baseUrl?: string;
-  appId: string;
-  secretKey: string;
-}
-
-export interface NotificationData {
-  title?: string;
-  body?: string;
-  icon?: string;
-  click_action?: string;
-  data?: Record<string, any> | string;
-}
-
+import type { ServerInitOptions, NotificationData } from './server-types';
 import { encryptPayload } from './utils/crypto';
 
 export class NotificationServerClient {

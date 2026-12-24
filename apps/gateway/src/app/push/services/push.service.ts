@@ -12,6 +12,8 @@ import {
   ErrorCodes,
   NotificationLogStatus,
   type NotificationPayload,
+  type PushDeliveryOptions,
+  type PushTargets,
 } from '@vibe-message/shared-constants';
 import { Queue } from 'bullmq';
 import { DataSource, Repository } from 'typeorm';
@@ -26,6 +28,52 @@ export interface SendPushResult {
   sent: number;
   failed: number;
   queued?: boolean;
+}
+
+/** Optional extras of a send (SDK 1.2): topic / property targeting, delivery options, author. */
+export interface SendPushExtras {
+  topics?: PushTargets['topics'];
+  properties?: PushTargets['properties'];
+  options?: PushDeliveryOptions;
+  /** Dashboard user who sent it (`notifications.created_by`). */
+  createdBy?: number;
+}
+
+/** Counts per log status plus engagement, for one notification. */
+export interface NotificationStats {
+  total: number;
+  pending: number;
+  sent: number;
+  delivered: number;
+  failed: number;
+  skipped: number;
+  clicked: number;
+  dismissed: number;
+}
+
+export type NotificationLifecycle = 'scheduled' | 'pending' | 'dispatched' | 'cancelled';
+
+export interface NotificationStatusLog {
+  logId: number;
+  externalUserId: string;
+  status: string;
+  errorMessage: string | null;
+  sentAt: Date | null;
+  deliveredAt: Date | null;
+  clickedAt: Date | null;
+  clickedAction: string | null;
+  dismissedAt: Date | null;
+}
+
+/** Body of `POST /push/status` (`data`). */
+export interface NotificationStatusResult {
+  notificationId: number;
+  status: NotificationLifecycle;
+  scheduledAt: Date | null;
+  dispatchedAt: Date | null;
+  cancelledAt: Date | null;
+  stats: NotificationStats;
+  logs?: NotificationStatusLog[];
 }
 
 export interface NotificationPayloadPreview {
@@ -59,7 +107,8 @@ export class PushService {
     appId: number,
     notification: NotificationPayload,
     targetUserIds?: string[],
-    scheduledAt?: Date | string
+    scheduledAt?: Date | string,
+    extra: SendPushExtras = {}
   ): Promise<SendPushResult> {
     if (!notification || typeof notification !== 'object') {
       throw CustomExceptionFactory.create(
@@ -97,6 +146,14 @@ export class PushService {
         is_silent: notification.silent || false,
         scheduled_at: parsedScheduledAt,
         target_user_ids: targetUserIds ? JSON.stringify(targetUserIds) : null,
+        target_topics: extra.topics?.length ? JSON.stringify(extra.topics) : null,
+        target_properties:
+          extra.properties && Object.keys(extra.properties).length
+            ? JSON.stringify(extra.properties)
+            : null,
+        options_json:
+          extra.options && Object.keys(extra.options).length ? JSON.stringify(extra.options) : null,
+        created_by: extra.createdBy ?? null,
       });
 
       const savedNotification = await queryRunner.manager.save(newNotification);
@@ -134,6 +191,27 @@ export class PushService {
     } finally {
       await queryRunner.release();
     }
+  }
+
+  /**
+   * Cancels a scheduled notification that has not been dispatched: sets `cancelled_at` and
+   * removes its delayed job. Throws NOTIFICATION_NOT_FOUND / NOTIFICATION_NOT_CANCELLABLE.
+   * CONTRACT STUB: implemented by the push agent.
+   */
+  async cancelScheduledNotification(_appId: number, _notificationId: number): Promise<void> {
+    throw CustomExceptionFactory.create(ErrorCodes.INTERNAL_ERROR, 'Not implemented yet');
+  }
+
+  /**
+   * Lifecycle, stats and optionally per-device logs of one notification of the app.
+   * Throws NOTIFICATION_NOT_FOUND. CONTRACT STUB: implemented by the push agent.
+   */
+  async getNotificationStatus(
+    _appId: number,
+    _notificationId: number,
+    _includeLogs = false
+  ): Promise<NotificationStatusResult> {
+    throw CustomExceptionFactory.create(ErrorCodes.INTERNAL_ERROR, 'Not implemented yet');
   }
 
   async getNotificationLogs(appId: number, notificationId: number): Promise<NotificationLog[]> {
