@@ -1,0 +1,25 @@
+<%#
+  Tinted note with a left rule. Include with: { tone, title, body } (plain text; body keeps line breaks).
+  tone: primary | ok | bad | signal | neutral.
+-%>
+<%
+  const t = theme;
+  const tones = {
+    primary: { bg: t.primarySoft, rule: t.primary, title: t.primary },
+    ok: { bg: t.okSoft, rule: t.ok, title: t.ok },
+    bad: { bg: t.badSoft, rule: t.bad, title: t.bad },
+    signal: { bg: t.signalSoft, rule: t.signal, title: t.signalInk },
+    neutral: { bg: t.raised, rule: t.lineStrong, title: t.ink },
+  };
+  const c = tones[locals.tone] || tones.neutral;
+-%>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 22px;">
+  <tr>
+    <td bgcolor="<%= c.bg %>" style="background:<%= c.bg %>; border-left:3px solid <%= c.rule %>; border-radius:6px; padding:14px 18px;">
+      <% if (locals.title) { %>
+      <div style="font-size:14px; line-height:20px; font-weight:700; color:<%= c.title %>; margin:0 0 4px;"><%= title %></div>
+      <% } %>
+      <div style="font-size:14px; line-height:22px; color:<%= t.ink %>; white-space:pre-line;"><%= body %></div>
+    </td>
+  </tr>
+</table>

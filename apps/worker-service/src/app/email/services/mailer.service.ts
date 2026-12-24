@@ -8,11 +8,13 @@ import * as nodemailer from 'nodemailer';
 import * as path from 'path';
 import { Repository } from 'typeorm';
 
+import { MAIL_LOGO_CID } from '../constants/mail-theme.constants';
 import {
   DEFAULT_SMTP_PORT,
   DEV_MAIL_FROM,
   MAIL_SUBJECTS,
 } from '../constants/mail-subjects.constants';
+import { buildMailLocals } from '../utils/mail-theme.util';
 
 interface MailConfig {
   host: string;
@@ -22,6 +24,18 @@ interface MailConfig {
   pass: string;
   from: string;
   tlsRejectUnauthorized: boolean;
+}
+
+interface InlineAttachment {
+  filename: string;
+  path: string;
+  cid: string;
+  contentDisposition: 'inline';
+}
+
+interface RenderedMail {
+  html: string;
+  attachments: InlineAttachment[];
 }
 
 interface ResolvedTransport {
@@ -54,8 +68,8 @@ export class MailerService {
     if (!subjectBuilder) {
       throw new Error(`Unknown mail template: ${template}`);
     }
-    const html = await this.renderTemplate(template, data);
-    await this.sendMail({ to, subject: subjectBuilder(data), html });
+    const { html, attachments } = await this.renderTemplate(template, data);
+    await this.sendMail({ to, subject: subjectBuilder(data), html, attachments });
   }
 
   private getMailConfig(): MailConfig {
@@ -142,16 +156,44 @@ export class MailerService {
     return (bracketMatch?.[1] ?? value).trim();
   }
 
-  /** Templates ship next to the webpack bundle in `dist/assets/templates`. */
+  /**
+   * Templates ship next to the webpack bundle in `dist/assets/templates`. Each one also gets
+   * `theme` (cloud cobalt or self-hosted teal, matching the dashboard) and `brand` (links,
+   * logo); these win over job data so a payload can never restyle the mail. The logo is
+   * attached inline (`cid:`), so it shows without hosting or remote-image permission.
+   */
   private async renderTemplate(
     templateName: string,
     data: Record<string, unknown>
-  ): Promise<string> {
-    const templatePath = path.join(__dirname, 'assets', 'templates', `${templateName}.ejs`);
-    return ejs.renderFile(templatePath, data);
+  ): Promise<RenderedMail> {
+    const assetsDir = path.join(__dirname, 'assets');
+    const locals = buildMailLocals({
+      isSelfHosted: this.configService.get<boolean>('app.isSelfHosted') ?? false,
+      frontendUrl: this.configService.get<string>('app.frontendUrl'),
+    });
+    const html = await ejs.renderFile(path.join(assetsDir, 'templates', `${templateName}.ejs`), {
+      ...data,
+      ...locals,
+    });
+    return {
+      html,
+      attachments: [
+        {
+          filename: 'logo.png',
+          path: path.join(assetsDir, 'email', locals.brand.logoFile),
+          cid: MAIL_LOGO_CID,
+          contentDisposition: 'inline',
+        },
+      ],
+    };
   }
 
-  private async sendMail(options: { to: string; subject: string; html: string }): Promise<void> {
+  private async sendMail(options: {
+    to: string;
+    subject: string;
+    html: string;
+    attachments: InlineAttachment[];
+  }): Promise<void> {
     try {
       const { transporter, from, isDevMode } = await this.getTransporterAndSender();
       const mailOptions = {
@@ -159,6 +201,7 @@ export class MailerService {
         to: options.to,
         subject: options.subject,
         html: options.html,
+        attachments: options.attachments,
       };
 
       const info = await transporter.sendMail(mailOptions);

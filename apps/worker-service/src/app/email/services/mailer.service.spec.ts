@@ -6,6 +6,11 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import * as ejs from 'ejs';
 import * as nodemailer from 'nodemailer';
 
+import {
+  CLOUD_MAIL_PALETTE,
+  CLOUD_SITE_URL,
+  SELF_HOSTED_MAIL_PALETTE,
+} from '../constants/mail-theme.constants';
 import { MailerService } from './mailer.service';
 
 jest.mock('nodemailer');
@@ -24,9 +29,18 @@ describe('MailerService', () => {
     tlsRejectUnauthorized: true,
   };
   let mailConfig: Record<string, unknown> = smtpConfig;
+  let appConfig: Record<string, unknown> = {};
 
   const mockConfigService = {
-    get: jest.fn((key: string) => (key === 'mail' ? mailConfig : undefined)),
+    get: jest.fn((key: string) => {
+      if (key === 'mail') {
+        return mailConfig;
+      }
+      if (key.startsWith('app.')) {
+        return appConfig[key.slice('app.'.length)];
+      }
+      return undefined;
+    }),
   };
 
   const mockTransporter = {
@@ -40,6 +54,7 @@ describe('MailerService', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     mailConfig = smtpConfig;
+    appConfig = { isSelfHosted: false, frontendUrl: 'http://localhost:3200' };
     mockTransporter.sendMail.mockResolvedValue({
       messageId: 'msg_123',
       message: JSON.stringify({
@@ -100,13 +115,20 @@ describe('MailerService', () => {
 
     expect(ejs.renderFile).toHaveBeenCalledWith(
       expect.stringMatching(new RegExp(`assets[\\\\/]templates[\\\\/]${template}\\.ejs$`)),
-      data
+      expect.objectContaining({ ...data, theme: CLOUD_MAIL_PALETTE })
     );
     expect(mockTransporter.sendMail).toHaveBeenCalledWith({
       from: 'Vibe <sender@test.com>',
       to: 'user@test.com',
       subject,
       html: '<html>Rendered</html>',
+      attachments: [
+        expect.objectContaining({
+          cid: 'vibe-message-logo',
+          contentDisposition: 'inline',
+          path: expect.stringMatching(/assets[\\/]email[\\/]logo\.png$/),
+        }),
+      ],
     });
     expect(nodemailer.createTransport).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -114,6 +136,51 @@ describe('MailerService', () => {
         auth: { user: 'sender@test.com', pass: 'secret' },
       })
     );
+  });
+
+  it('themes cloud mails cobalt and links them to the live site when FRONTEND_URL is local', async () => {
+    await service.sendTemplate('user@test.com', 'account-approved', { name: 'John' });
+    const locals = (ejs.renderFile as jest.Mock).mock.calls[0][1];
+    expect(locals.theme).toBe(CLOUD_MAIL_PALETTE);
+    expect(locals.brand).toEqual(
+      expect.objectContaining({
+        isSelfHosted: false,
+        siteUrl: CLOUD_SITE_URL,
+        logoUrl: 'cid:vibe-message-logo',
+        logoFile: 'logo.png',
+      })
+    );
+  });
+
+  it('themes self-hosted mails teal and links them to the install', async () => {
+    appConfig = { isSelfHosted: true, frontendUrl: 'https://push.acme.com/' };
+    await service.sendTemplate('user@test.com', 'account-approved', { name: 'John' });
+    const locals = (ejs.renderFile as jest.Mock).mock.calls[0][1];
+    expect(locals.theme).toBe(SELF_HOSTED_MAIL_PALETTE);
+    expect(mockTransporter.sendMail.mock.calls[0][0].attachments[0].path).toMatch(
+      /assets[\\/]email[\\/]logo-self-hosted\.png$/
+    );
+    expect(locals.brand).toEqual(
+      expect.objectContaining({
+        isSelfHosted: true,
+        siteUrl: 'https://push.acme.com',
+        siteHost: 'push.acme.com',
+        logoUrl: 'cid:vibe-message-logo',
+        logoFile: 'logo-self-hosted.png',
+        support: 'your administrator',
+      })
+    );
+  });
+
+  it('never lets job data override the theme or brand', async () => {
+    await service.sendTemplate('user@test.com', 'account-approved', {
+      name: 'John',
+      theme: { primary: '#000000' },
+      brand: { siteUrl: 'https://evil.test' },
+    });
+    const locals = (ejs.renderFile as jest.Mock).mock.calls[0][1];
+    expect(locals.theme).toBe(CLOUD_MAIL_PALETTE);
+    expect(locals.brand.siteUrl).toBe(CLOUD_SITE_URL);
   });
 
   it('uses SMTP_USER as sender when SMTP_FROM does not match it', async () => {

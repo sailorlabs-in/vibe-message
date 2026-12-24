@@ -1,0 +1,22 @@
+<%#
+  Bulletproof button. Include with: { href, label, variant } (variant: primary | ink, default primary).
+  Optional { secondaryHref, secondaryLabel } adds a quiet text link beside it.
+-%>
+<%
+  const t = theme;
+  const isInk = locals.variant === 'ink';
+  const bg = isInk ? t.ink : t.primary;
+  const fg = isInk ? t.surface : t.primaryFg;
+-%>
+<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:6px 0 26px;">
+  <tr>
+    <td bgcolor="<%= bg %>" style="background:<%= bg %>; border-radius:6px;">
+      <a href="<%= href %>" target="_blank" style="display:inline-block; padding:12px 22px; font-size:15px; line-height:20px; font-weight:600; color:<%= fg %>; text-decoration:none; border-radius:6px;"><%= label %></a>
+    </td>
+    <% if (locals.secondaryHref) { %>
+    <td style="padding-left:18px; font-size:14px; line-height:20px;">
+      <a href="<%= secondaryHref %>" target="_blank" style="color:<%= t.primary %>; font-weight:600; text-decoration:none;"><%= secondaryLabel %></a>
+    </td>
+    <% } %>
+  </tr>
+</table>

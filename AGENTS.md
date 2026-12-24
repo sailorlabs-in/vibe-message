@@ -21,7 +21,7 @@ Features (all shipped):
 - **HTTP cron jobs.** Users schedule HTTP calls (`GET/POST/PUT/PATCH/DELETE`, headers, body, cron expression with timezone, 5–120 s timeout, 0–3 retries), run them on demand, pause them and read per-run logs (status code, duration, headers, body truncated to 2 KB). Counted against the user's **cron-job limit**. A failed run sends the owner a failure-alert push when `notify_on_failure` is on.
 - **Retention cleanup.** Every night at 00:00 the worker deletes notifications older than the app's `retention_days`, falling back to the global `default_retention_days` (14). Users need `can_manage_retention` to change an app's retention.
 - **System settings** (super admin, `system_settings` row id 1): default retention, SMTP settings (used only when `SMTP_HOST` is not set in the environment) and toggles that hide forgot-password and email verification. `GET /system/public-settings` returns these flags AES-encrypted for the login and sign-up screens; both features are hidden automatically when no SMTP is configured.
-- **Email.** Verification on sign-up (24 h token in Redis), password reset (token in Redis), and account approved / banned / warning / app-limit / app-shared emails, rendered from EJS templates by the worker.
+- **Email.** Styled like the dashboard (cobalt on cloud, teal on self-hosted installs, links to the install's own `FRONTEND_URL`). Verification on sign-up (24 h token in Redis), password reset (token in Redis), and account approved / banned / warning / app-limit / app-shared emails, rendered from EJS templates by the worker.
 - **Internal admin notifications.** A built-in app named `Admin Panel Notifications` (credentials from `ADMIN_APP_ID` / `ADMIN_SECRET_KEY` / `ADMIN_PUBLIC_KEY`) is created at boot. The dashboard fetches its public credentials from `GET /apps/system/public` and registers each signed-in user's browser on it (external user id = email), so the platform can push to its own users. It cannot be edited, rotated or deleted.
 - **Self-hosted enterprise mode** (`IS_SELF_HOSTED=true`). The gateway verifies `ENTERPRISE_KEY` against the cloud's `GET /user/verify-license` at boot and exits on failure. Sign-ups are auto-approved with no limits and no email verification, licensing endpoints return 403 and are hidden from Swagger, CORS is open, and the gateway serves the built frontend.
 - **Swagger** at `/docs`, behind basic auth (`SWAGGER_USER` / `SWAGGER_PASS`). **Health** at `GET /health` (database, Redis, push queue counts, active cron schedulers, process info).
@@ -92,7 +92,9 @@ apps/
       rest/                RestModule: controllers/ (every HTTP controller) and dtos/{request,response}/
   worker-service/src/
     main.ts
-    assets/templates/      EJS email templates
+    assets/templates/      EJS email templates on shared partials/ (layout, button, callout, link fallback);
+                           colours come from app/email/constants/mail-theme.constants.ts (cloud cobalt or
+                           self-hosted teal, chosen by IS_SELF_HOSTED) and links from FRONTEND_URL
     app/
       queues/              WorkerQueuesModule: global BullMQ connection + every queue (shared job options)
       push/                push processor, delivery service, legacy Redis list drain
