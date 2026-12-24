@@ -9,6 +9,8 @@ import {
   IsOptional,
 } from 'class-validator';
 
+import type { PushDeliveryOptions, PushTargets } from '@vibe-message/shared-constants';
+
 import type { ShareRole } from '../../../apps/types/app.types';
 
 export const ALLOWED_SHARE_ROLES = ['moderator', 'viewer'] as const;
@@ -35,10 +37,12 @@ export class SendDirectPushDto {
   @IsNotEmptyObject()
   notification!: Record<string, unknown>;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description: 'All given filters AND together: externalUserIds, topics, properties.',
+  })
   @IsOptional()
   @IsObject()
-  targets?: { externalUserIds?: string[] };
+  targets?: PushTargets;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -49,4 +53,9 @@ export class SendDirectPushDto {
   @IsOptional()
   @IsBoolean()
   silent?: boolean;
+
+  @ApiPropertyOptional({ description: 'Delivery options: { ttl, urgency, collapseKey }' })
+  @IsOptional()
+  @IsObject()
+  options?: PushDeliveryOptions;
 }

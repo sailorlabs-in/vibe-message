@@ -8,9 +8,12 @@ import {
 } from '@vibe-message/common';
 import { Notification, NotificationLog } from '@vibe-message/database';
 import { PushJobs, QueueNames, type PushJobPayload } from '@vibe-message/queues';
+import { RedisService } from '@vibe-message/redis';
 import {
   ErrorCodes,
   NotificationLogStatus,
+  SdkLimits,
+  SdkRedisKeys,
   type NotificationPayload,
   type PushDeliveryOptions,
   type PushTargets,
@@ -22,6 +25,19 @@ import { CustomExceptionFactory } from '../../common/exceptions/custom-exception
 
 /** Delayed BullMQ jobs are used only for notifications due within this window. */
 const SCHEDULE_QUEUE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** Value held under an idempotency key while the first request is still running. */
+const IDEMPOTENCY_IN_FLIGHT = '__in_flight__';
+/** The in-flight marker expires on its own if the gateway dies mid-request. */
+const IDEMPOTENCY_IN_FLIGHT_TTL_SECONDS = 60;
+/** How long a concurrent duplicate waits for the first request's result. */
+const IDEMPOTENCY_WAIT_MS = 5000;
+const IDEMPOTENCY_POLL_MS = 100;
+
+/** `POST /push/status` returns at most this many per-device logs. */
+const STATUS_MAX_LOGS = 1000;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export interface SendPushResult {
   notificationId: number;
@@ -100,8 +116,72 @@ export class PushService {
     private readonly notificationLogRepository: Repository<NotificationLog>,
     private readonly dataSource: DataSource,
     @InjectQueue(QueueNames.PUSH)
-    private readonly pushQueue: Queue<PushJobPayload>
+    private readonly pushQueue: Queue<PushJobPayload>,
+    private readonly redisService: RedisService
   ) {}
+
+  /**
+   * Runs `run` at most once per `(appId, idempotencyKey)` for 24 h and returns
+   * the stored result on replays. A concurrent duplicate waits briefly for the
+   * first request; if it is still running, it gets `common.conflict` (409).
+   * A failed run releases the key so the client can retry.
+   */
+  async runIdempotent<T>(
+    appId: number,
+    idempotencyKey: string | undefined,
+    run: () => Promise<T>
+  ): Promise<T> {
+    if (!idempotencyKey) {
+      return run();
+    }
+    const key = SdkRedisKeys.idempotency(appId, idempotencyKey);
+    const redis = this.redisService.client;
+
+    const acquired = await redis.set(
+      key,
+      IDEMPOTENCY_IN_FLIGHT,
+      'EX',
+      IDEMPOTENCY_IN_FLIGHT_TTL_SECONDS,
+      'NX'
+    );
+    if (acquired !== 'OK') {
+      return this.waitForIdempotentResult<T>(key);
+    }
+
+    let result: T;
+    try {
+      result = await run();
+    } catch (error) {
+      await redis.del(key).catch(() => undefined);
+      throw error;
+    }
+    await redis
+      .set(key, JSON.stringify(result), 'EX', SdkLimits.IDEMPOTENCY_TTL_SECONDS)
+      .catch((err: unknown) =>
+        this.logger.error(
+          `Failed to store idempotency result: ${err instanceof Error ? err.message : String(err)}`
+        )
+      );
+    return result;
+  }
+
+  private async waitForIdempotentResult<T>(key: string): Promise<T> {
+    const deadline = Date.now() + IDEMPOTENCY_WAIT_MS;
+    for (;;) {
+      const stored = await this.redisService.client.get(key);
+      if (stored && stored !== IDEMPOTENCY_IN_FLIGHT) {
+        return JSON.parse(stored) as T;
+      }
+      if (!stored || Date.now() >= deadline) {
+        // Gone (the first request failed) or still running: the client should retry.
+        throw CustomExceptionFactory.create(
+          ErrorCodes.CONFLICT,
+          'A request with this idempotencyKey is still in progress; retry shortly'
+        );
+      }
+      await sleep(IDEMPOTENCY_POLL_MS);
+    }
+  }
 
   async sendPushNotification(
     appId: number,
@@ -196,22 +276,134 @@ export class PushService {
   /**
    * Cancels a scheduled notification that has not been dispatched: sets `cancelled_at` and
    * removes its delayed job. Throws NOTIFICATION_NOT_FOUND / NOTIFICATION_NOT_CANCELLABLE.
-   * CONTRACT STUB: implemented by the push agent.
+   * The conditional UPDATE makes a race with the worker's dispatch claim safe: whichever
+   * sets its column first wins, and the worker skips cancelled notifications.
    */
-  async cancelScheduledNotification(_appId: number, _notificationId: number): Promise<void> {
-    throw CustomExceptionFactory.create(ErrorCodes.INTERNAL_ERROR, 'Not implemented yet');
+  async cancelScheduledNotification(appId: number, notificationId: number): Promise<void> {
+    const result = await this.notificationRepository
+      .createQueryBuilder()
+      .update(Notification)
+      .set({ cancelled_at: new Date() })
+      .where('id = :id AND app_id = :appId', { id: notificationId, appId })
+      .andWhere('scheduled_at IS NOT NULL')
+      .andWhere('dispatched_at IS NULL')
+      .andWhere('cancelled_at IS NULL')
+      .execute();
+
+    if (!result.affected) {
+      const exists = await this.notificationRepository.exists({
+        where: { id: notificationId, app_id: appId },
+      });
+      throw CustomExceptionFactory.create(
+        exists ? ErrorCodes.NOTIFICATION_NOT_CANCELLABLE : ErrorCodes.NOTIFICATION_NOT_FOUND
+      );
+    }
+
+    try {
+      const job = await this.pushQueue.getJob(`scheduled-push-${notificationId}`);
+      if (job) {
+        await job.remove();
+      }
+    } catch (error) {
+      // An active (locked) job cannot be removed; the worker skips it because cancelled_at is set.
+      this.logger.warn(
+        `Could not remove the delayed job of notification ${notificationId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+    }
   }
 
   /**
-   * Lifecycle, stats and optionally per-device logs of one notification of the app.
-   * Throws NOTIFICATION_NOT_FOUND. CONTRACT STUB: implemented by the push agent.
+   * Lifecycle, stats and optionally per-device logs (at most 1000) of one notification
+   * of the app. Throws NOTIFICATION_NOT_FOUND.
    */
   async getNotificationStatus(
-    _appId: number,
-    _notificationId: number,
-    _includeLogs = false
+    appId: number,
+    notificationId: number,
+    includeLogs = false
   ): Promise<NotificationStatusResult> {
-    throw CustomExceptionFactory.create(ErrorCodes.INTERNAL_ERROR, 'Not implemented yet');
+    const notification = await this.notificationRepository.findOne({
+      where: { id: notificationId, app_id: appId },
+      select: ['id', 'scheduled_at', 'dispatched_at', 'cancelled_at'],
+    });
+    if (!notification) {
+      throw CustomExceptionFactory.create(ErrorCodes.NOTIFICATION_NOT_FOUND);
+    }
+
+    const raw = await this.notificationLogRepository
+      .createQueryBuilder('l')
+      .select('COUNT(*)::int', 'total')
+      .addSelect(`COUNT(*) FILTER (WHERE l.status = :pending)::int`, 'pending')
+      .addSelect(`COUNT(*) FILTER (WHERE l.status = :sent)::int`, 'sent')
+      .addSelect(`COUNT(*) FILTER (WHERE l.status = :delivered)::int`, 'delivered')
+      .addSelect(`COUNT(*) FILTER (WHERE l.status = :failed)::int`, 'failed')
+      .addSelect(`COUNT(*) FILTER (WHERE l.status = :skipped)::int`, 'skipped')
+      .addSelect('COUNT(*) FILTER (WHERE l.clicked_at IS NOT NULL)::int', 'clicked')
+      .addSelect('COUNT(*) FILTER (WHERE l.dismissed_at IS NOT NULL)::int', 'dismissed')
+      .where('l.notification_id = :notificationId', { notificationId })
+      .setParameters({
+        pending: NotificationLogStatus.PENDING,
+        sent: NotificationLogStatus.SENT,
+        delivered: NotificationLogStatus.DELIVERED,
+        failed: NotificationLogStatus.FAILED,
+        skipped: NotificationLogStatus.SKIPPED,
+      })
+      .getRawOne<Record<keyof NotificationStats, number | string | null>>();
+
+    const count = (key: keyof NotificationStats) => Number(raw?.[key] ?? 0);
+    const stats: NotificationStats = {
+      total: count('total'),
+      pending: count('pending'),
+      sent: count('sent'),
+      delivered: count('delivered'),
+      failed: count('failed'),
+      skipped: count('skipped'),
+      clicked: count('clicked'),
+      dismissed: count('dismissed'),
+    };
+
+    let status: NotificationLifecycle;
+    if (notification.cancelled_at) {
+      status = 'cancelled';
+    } else if (notification.dispatched_at) {
+      status = 'dispatched';
+    } else if (notification.scheduled_at && notification.scheduled_at.getTime() > Date.now()) {
+      status = 'scheduled';
+    } else {
+      status = 'pending';
+    }
+
+    const result: NotificationStatusResult = {
+      notificationId: notification.id,
+      status,
+      scheduledAt: notification.scheduled_at,
+      dispatchedAt: notification.dispatched_at,
+      cancelledAt: notification.cancelled_at,
+      stats,
+    };
+
+    if (includeLogs) {
+      const rows = await this.notificationLogRepository
+        .createQueryBuilder('l')
+        .leftJoin('l.device_token', 'dt')
+        .select('l.id', 'logId')
+        .addSelect('dt.external_user_id', 'externalUserId')
+        .addSelect('l.status', 'status')
+        .addSelect('l.error_message', 'errorMessage')
+        .addSelect('l.sent_at', 'sentAt')
+        .addSelect('l.delivered_at', 'deliveredAt')
+        .addSelect('l.clicked_at', 'clickedAt')
+        .addSelect('l.clicked_action', 'clickedAction')
+        .addSelect('l.dismissed_at', 'dismissedAt')
+        .where('l.notification_id = :notificationId', { notificationId })
+        .orderBy('l.id', 'ASC')
+        .limit(STATUS_MAX_LOGS)
+        .getRawMany<NotificationStatusLog>();
+      result.logs = rows.map((row) => ({ ...row, logId: Number(row.logId) }));
+    }
+
+    return result;
   }
 
   async getNotificationLogs(appId: number, notificationId: number): Promise<NotificationLog[]> {
@@ -241,6 +433,7 @@ export class PushService {
       return qb
         .andWhere('n.scheduled_at IS NOT NULL')
         .andWhere('n.scheduled_at > :now', { now })
+        .andWhere('n.cancelled_at IS NULL')
         .orderBy('n.scheduled_at', 'ASC')
         .take(limit)
         .getMany();

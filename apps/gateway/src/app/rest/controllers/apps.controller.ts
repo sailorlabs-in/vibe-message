@@ -15,11 +15,18 @@ import { WebPushService } from '@vibe-message/web-push';
 
 import { AUTH_COOKIES } from '../../auth/constants/auth.constants';
 import type { AppWithStats, CreateAppRequest, UpdateAppRequest } from '../../apps/types/app.types';
-import { AppsService } from '../../apps/services/apps.service';
+import { AppsService, type AppDeliverySettingsUpdate } from '../../apps/services/apps.service';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { ApprovedGuard } from '../../auth/guards/approved.guard';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { CustomExceptionFactory } from '../../common/exceptions/custom-exception.factory';
+import {
+  validateDeliveryOptions,
+  validateNotificationId,
+  validateNotificationPayload,
+  validatePushTargets,
+} from '../../common/utils/request-validation.util';
+import { DeviceTopicsService } from '../../devices/services/device-topics.service';
 import { DevicesService } from '../../devices/services/devices.service';
 import { DripService } from '../../drip/services/drip.service';
 import { PushService } from '../../push/services/push.service';
@@ -48,6 +55,7 @@ export class AppsController {
     private readonly internalNotificationService: InternalNotificationService,
     private readonly pushService: PushService,
     private readonly devicesService: DevicesService,
+    private readonly deviceTopicsService: DeviceTopicsService,
     private readonly dripService: DripService,
     private readonly usersService: UsersService
   ) {}
@@ -88,7 +96,7 @@ export class AppsController {
   async updateApp(
     @CurrentUser() user: JwtPayload,
     @Param('id') id: string,
-    @Body() data: UpdateAppRequest
+    @Body() data: UpdateAppRequest & AppDeliverySettingsUpdate
   ) {
     const app = await this.appsService.updateApp(id, user.userId, user.role, data);
     return { success: true, data: app };
@@ -121,7 +129,35 @@ export class AppsController {
       100,
       scheduled === 'true'
     );
-    return { success: true, data: notifications };
+    const stats = await this.appsService.getNotificationStats(notifications.map((n) => n.id));
+    const rows = notifications.map((n) => ({
+      ...n,
+      cancelled_at: n.cancelled_at ?? null,
+      stats: stats.get(n.id),
+    }));
+    return { success: true, data: rows };
+  }
+
+  @UseGuards(ApprovedGuard)
+  @Post(':id/notifications/:notificationId/cancel')
+  async cancelScheduledNotification(
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+    @Param('notificationId') notificationId: string
+  ) {
+    const notificationIdNum = validateNotificationId(notificationId);
+    const app = await this.appsService.getAppById(id, user.userId, user.role);
+    assertNotViewer(app, 'Viewers cannot cancel scheduled notifications');
+    await this.pushService.cancelScheduledNotification(app.id, notificationIdNum);
+    return { success: true, data: { notificationId: notificationIdNum, cancelled: true } };
+  }
+
+  @UseGuards(ApprovedGuard)
+  @Get(':id/topics')
+  async getAppTopics(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    const app = await this.appsService.getAppById(id, user.userId, user.role);
+    const topics = await this.deviceTopicsService.listAppTopics(app.id);
+    return { success: true, data: topics };
   }
 
   @UseGuards(ApprovedGuard)
@@ -193,6 +229,7 @@ export class AppsController {
   async getAppSubscribers(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     const app = await this.appsService.getAppById(id, user.userId, user.role);
     const devices = await this.devicesService.getDevicesByApp(app.id);
+    const topicsByDevice = await this.deviceTopicsService.topicsByDevice(devices.map((d) => d.id));
     const subscribers = devices.map((d) => ({
       id: d.id,
       external_user_id: d.external_user_id,
@@ -200,6 +237,9 @@ export class AppsController {
       created_at: d.created_at,
       updated_at: d.updated_at,
       platform: WebPushService.getDevicePlatform(d.subscription_json),
+      properties: d.properties ?? {},
+      topics: topicsByDevice.get(d.id) ?? [],
+      muted_until: d.muted_until ?? null,
     }));
     return { success: true, data: subscribers };
   }
@@ -222,15 +262,21 @@ export class AppsController {
   ) {
     const app = await this.appsService.getAppById(id, user.userId, user.role);
     assertNotViewer(app, 'Viewers cannot send push notifications');
-    let targetUserIds: string[] | undefined;
-    if (body.targets?.externalUserIds && body.targets.externalUserIds.length > 0) {
-      targetUserIds = body.targets.externalUserIds;
-    }
+    const notification = validateNotificationPayload(body.notification);
+    const targets = validatePushTargets(body.targets);
+    const options = validateDeliveryOptions(body.options);
+    const targetUserIds = targets?.externalUserIds?.length ? targets.externalUserIds : undefined;
     const result = await this.pushService.sendPushNotification(
       app.id,
-      body.notification as any,
+      notification,
       targetUserIds,
-      body.scheduledAt
+      body.scheduledAt,
+      {
+        topics: targets?.topics,
+        properties: targets?.properties,
+        options,
+        createdBy: user.userId,
+      }
     );
     return {
       success: true,
