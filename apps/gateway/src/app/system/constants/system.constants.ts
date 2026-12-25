@@ -4,3 +4,5 @@ export const INTERNAL_APP_DESCRIPTION = 'Internal app for admin panel notificati
 
 /** Masked value returned instead of a stored SMTP password. */
 export const MASKED_SECRET = '********';
+/** Served by the dashboard (`apps/frontend/public`). */
+export const INTERNAL_APP_ICON = '/favicon.png';

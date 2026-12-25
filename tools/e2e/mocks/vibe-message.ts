@@ -1,3 +1,5 @@
+import { createHmac } from 'node:crypto';
+
 /**
  * Stand-in for the vibe-message SDK (mapped in jest.e2e.config.js). Records
  * every server-side push (internal admin notifications) instead of calling
@@ -12,10 +14,16 @@ export interface SentNotification {
     body?: string;
     icon?: string;
     click_action?: string;
+    tag?: string;
+    renotify?: boolean;
+    actions?: Array<{ action: string; title: string; url?: string }>;
     data?: Record<string, unknown> | string;
   };
   externalUsers?: string[];
   scheduledAt?: string | Date;
+  ttl?: number;
+  urgency?: string;
+  collapseKey?: string;
 }
 
 export const vibeMock = {
@@ -52,6 +60,11 @@ export class NotificationServerClient {
       success: true,
       data: { delivered: payload.externalUsers?.length ?? 0 },
     };
+  }
+
+  /** Same algorithm as the real SDK, so the gateway accepts the hash on the inbox routes. */
+  createUserHash(externalUserId: string): string {
+    return createHmac('sha256', this.options.secretKey).update(externalUserId).digest('hex');
   }
 
   /** Same as notification(), with the old positional signature. */

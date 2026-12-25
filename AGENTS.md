@@ -22,7 +22,7 @@ Features (all shipped):
 - **Retention cleanup.** Every night at 00:00 the worker deletes notifications older than the app's `retention_days`, falling back to the global `default_retention_days` (14). Users need `can_manage_retention` to change an app's retention.
 - **System settings** (super admin, `system_settings` row id 1): default retention, SMTP settings (used only when `SMTP_HOST` is not set in the environment) and toggles that hide forgot-password and email verification. `GET /system/public-settings` returns these flags AES-encrypted for the login and sign-up screens; both features are hidden automatically when no SMTP is configured.
 - **Email.** Styled like the dashboard (cobalt on cloud, teal on self-hosted installs, links to the install's own `FRONTEND_URL`). Verification on sign-up (24 h token in Redis), password reset (token in Redis), and account approved / banned / warning / app-limit / app-shared emails, rendered from EJS templates by the worker.
-- **Internal admin notifications.** A built-in app named `Admin Panel Notifications` (credentials from `ADMIN_APP_ID` / `ADMIN_SECRET_KEY` / `ADMIN_PUBLIC_KEY`) is created at boot. The dashboard fetches its public credentials from `GET /apps/system/public` and registers each signed-in user's browser on it (external user id = email), so the platform can push to its own users. It cannot be edited, rotated or deleted.
+- **Internal admin notifications.** A built-in app named `Admin Panel Notifications` (credentials from `ADMIN_APP_ID` / `ADMIN_SECRET_KEY` / `ADMIN_PUBLIC_KEY`) is created at boot. The dashboard fetches its public credentials from `GET /apps/system/public` and registers each signed-in user's browser on it (external user id = email), so the platform can push to its own users. The same response carries `user_hash`, the signed-in user's inbox hash, for the inbox bell in the app shell. The dashboard also uses the SDK's soft ask, foreground toasts, pause control and iOS install guide (`public/manifest.json` makes the install possible). Alerts carry a `click_action`, their own `tag` and `collapseKey`, and `urgency: 'high'` for bans, warnings and cron failures; cron failures link to `/cron-jobs?logs=<id>`. It cannot be edited, rotated or deleted.
 - **Self-hosted enterprise mode** (`IS_SELF_HOSTED=true`). The gateway verifies `ENTERPRISE_KEY` against the cloud's `GET /user/verify-license` at boot and exits on failure. Sign-ups are auto-approved with no limits and no email verification, licensing endpoints return 403 and are hidden from Swagger, CORS is open, and the gateway serves the built frontend.
 - **Swagger** at `/docs`, behind basic auth (`SWAGGER_USER` / `SWAGGER_PASS`). **Health** at `GET /health` (database, Redis, push queue counts, active cron schedulers, process info).
 - **Landing, docs, license and terms pages** in the frontend.
@@ -257,7 +257,8 @@ src/
     cron-jobs/         HTTP cron jobs, editor and logs modals, cron helpers
     profile/           account, security, notifications, enterprise key, system settings (super admin), danger zone
     admin/             pending-approval screen, super-admin user management
-    notifications/     NotificationContext: registers the browser on the internal app with the vibe-message SDK
+    notifications/     NotificationContext (one SDK client, registers the browser on the internal app), DashboardVibe
+                       (`vibe-message/react` provider for widgets), NotificationBell, NotificationPrompt
   components/          ui/ (the Dispatch kit: buttons, fields, tables, modals, CodeBlock + highlighter,
                        DispatchLoader, RouteTransition), layout/ (marketing, auth, app shells, logo), system/
   context/             auth, system (public settings), theme

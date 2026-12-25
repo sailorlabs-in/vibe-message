@@ -6,9 +6,29 @@ import { App, Notification, User } from '@vibe-message/database';
 import { UserRole, UserStatus } from '@vibe-message/shared-constants';
 import { WebPushService } from '@vibe-message/web-push';
 import { Repository } from 'typeorm';
-import { initServerClient } from 'vibe-message';
+import {
+  initServerClient,
+  type NotificationData,
+  type NotificationServerClient,
+  type SendOptions,
+} from 'vibe-message';
 
-import { INTERNAL_APP_DESCRIPTION, INTERNAL_APP_NAME } from '../constants/system.constants';
+import {
+  INTERNAL_APP_DESCRIPTION,
+  INTERNAL_APP_ICON,
+  INTERNAL_APP_NAME,
+} from '../constants/system.constants';
+
+/** Click target, grouping and delivery options of a dashboard alert. */
+type AlertOptions = Pick<NotificationData, 'click_action' | 'tag' | 'renotify' | 'actions'> &
+  Pick<SendOptions, 'ttl' | 'urgency' | 'collapseKey'>;
+
+/** Approved / suspended alerts replace each other: only the latest status matters. */
+const ACCOUNT_STATUS_ALERT = {
+  tag: 'account-status',
+  renotify: true,
+  collapseKey: 'account-status',
+} satisfies AlertOptions;
 
 /**
  * Sends dashboard notifications (account approved, warned, ...) to users and
@@ -68,7 +88,27 @@ export class InternalNotificationService {
     return this.appRepository.save(newApp);
   }
 
-  async notifySuperAdmins(title: string, body: string, data?: any): Promise<void> {
+  /**
+   * Public credentials of the internal app plus the user hash that lets this user's browser
+   * read their own inbox (HMAC of the external user id, which is the account email).
+   */
+  async getPublicCredentials(
+    email: string
+  ): Promise<{ public_app_id: string; public_key: string; user_hash: string }> {
+    const app = await this.getOrCreateInternalApp();
+    return {
+      public_app_id: app.public_app_id,
+      public_key: app.public_key || '',
+      user_hash: this.createClient(app).createUserHash(email),
+    };
+  }
+
+  async notifySuperAdmins(
+    title: string,
+    body: string,
+    data?: any,
+    options?: AlertOptions
+  ): Promise<void> {
     try {
       const internalApp = await this.getOrCreateInternalApp();
       const superAdmins = await this.userRepository.find({
@@ -83,14 +123,21 @@ export class InternalNotificationService {
         superAdmins.map((admin) => admin.email),
         title,
         body,
-        data
+        data,
+        options
       );
     } catch (error) {
       this.logger.error('Failed to notify super admins:', error);
     }
   }
 
-  async notifyUser(userId: number, title: string, body: string, data?: any): Promise<void> {
+  async notifyUser(
+    userId: number,
+    title: string,
+    body: string,
+    data?: any,
+    options?: AlertOptions
+  ): Promise<void> {
     try {
       const internalApp = await this.getOrCreateInternalApp();
       const user = await this.userRepository.findOne({ where: { id: userId } });
@@ -98,7 +145,7 @@ export class InternalNotificationService {
         this.logger.error(`User ${userId} not found`);
         return;
       }
-      await this.send(internalApp, [user.email], title, body, data);
+      await this.send(internalApp, [user.email], title, body, data, options);
     } catch (error) {
       this.logger.error(`Failed to notify user ${userId}:`, error);
     }
@@ -108,7 +155,8 @@ export class InternalNotificationService {
     await this.notifySuperAdmins(
       'New User Signup',
       `${userName} (${userEmail}) has signed up and is awaiting approval`,
-      { type: 'new_user', email: userEmail }
+      { type: 'new_user', email: userEmail },
+      { click_action: '/super/users', tag: `new-user-${userEmail}` }
     );
   }
 
@@ -117,7 +165,8 @@ export class InternalNotificationService {
       userId,
       'Account Approved! 🎉',
       `Welcome ${userName}! Your account has been approved. You can now create apps.`,
-      { type: 'account_approved' }
+      { type: 'account_approved' },
+      { click_action: '/apps', ...ACCOUNT_STATUS_ALERT }
     );
   }
 
@@ -126,12 +175,20 @@ export class InternalNotificationService {
       userId,
       'Account Suspended',
       'Your account has been suspended. Please contact the administrator.',
-      { type: 'account_banned' }
+      { type: 'account_banned' },
+      { click_action: '/', urgency: 'high', ...ACCOUNT_STATUS_ALERT }
     );
   }
 
-  async notifyUserWarned(userId: number, message: string): Promise<void> {
-    await this.notifyUser(userId, 'Warning from Administrator', message, { type: 'warning' });
+  async notifyUserWarned(userId: number, message: string, warningId: number): Promise<void> {
+    await this.notifyUser(
+      userId,
+      'Warning from Administrator',
+      message,
+      { type: 'warning', warningId },
+      // One tag per warning: a second warning never hides the first.
+      { click_action: '/profile', urgency: 'high', tag: `warning-${warningId}` }
+    );
   }
 
   async notifyUserAppLimitChanged(userId: number, newLimit: number | null): Promise<void> {
@@ -139,7 +196,9 @@ export class InternalNotificationService {
     await this.notifyUser(
       userId,
       'App Limit Updated',
-      `Your app creation limit has been updated to: ${limitText}`
+      `Your app creation limit has been updated to: ${limitText}`,
+      { type: 'app_limit_changed', limit: newLimit },
+      { click_action: '/apps', tag: 'app-limit', renotify: true, collapseKey: 'app-limit' }
     );
   }
 
@@ -165,18 +224,23 @@ export class InternalNotificationService {
     externalUsers: string[],
     title: string,
     body: string,
-
-    data?: any
+    data?: any,
+    { ttl, urgency, collapseKey, ...display }: AlertOptions = {}
   ): Promise<void> {
-    const vibe = initServerClient({
+    await this.createClient(internalApp).notification({
+      notificationData: { title, body, icon: INTERNAL_APP_ICON, data, ...display },
+      externalUsers,
+      ttl,
+      urgency,
+      collapseKey,
+    });
+  }
+
+  private createClient(internalApp: App): NotificationServerClient {
+    return initServerClient({
       baseUrl: this.configService.get<string>('app.notificationUrl') || 'http://localhost:3201/api',
       appId: internalApp.public_app_id,
       secretKey: internalApp.secret_key,
-    });
-
-    await vibe.notification({
-      notificationData: { title, body, icon: '/admin-icon.png', data },
-      externalUsers,
     });
   }
 }

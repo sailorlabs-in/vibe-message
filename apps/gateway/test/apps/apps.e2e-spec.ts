@@ -131,6 +131,8 @@ describe('App Management APIs (E2E)', () => {
     const sysPublic = await request(t.server).get('/api/apps/system/public').set('Cookie', token);
     expect(sysPublic.status).toBe(200);
     expect(sysPublic.body.data.public_app_id).toBeDefined();
+    expect(sysPublic.body.data.user_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(sysPublic.body.data.secret_key).toBeUndefined();
 
     const warnings = await request(t.server).get('/api/apps/user/warnings').set('Cookie', token);
     expect(warnings.status).toBe(200);

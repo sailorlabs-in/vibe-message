@@ -56,6 +56,7 @@ const CSS = `
 .vm-bell:focus-visible{outline:2px solid var(--vm-accent,#1F3DB0);outline-offset:2px}
 .vm-badge{position:absolute;top:3px;right:3px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--vm-accent,#1F3DB0);color:#fff;font:600 11px/18px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center}
 .vm-pop{position:absolute;top:calc(100% + 8px);right:0;z-index:2147483000;width:360px;max-width:calc(100vw - 24px);max-height:min(480px,70vh);display:flex;flex-direction:column;overflow:hidden;transform-origin:top right;animation:vm-in .16s ease-out}
+.vm-pop[hidden]{display:none}
 .vm-pop.vm-left{right:auto;left:0;transform-origin:top left}
 .vm-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 10px 12px 16px;border-bottom:1px solid var(--vm-line)}
 .vm-list{list-style:none;margin:0;padding:4px;overflow-y:auto;overscroll-behavior:contain}

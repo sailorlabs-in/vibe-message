@@ -179,6 +179,8 @@ describe('HTTP cron processor (e2e)', () => {
     });
     expect(vibeMock.sent).toHaveLength(1);
     expect(vibeMock.sent[0].externalUsers).toEqual([owner.email]);
+    expect(vibeMock.sent[0].urgency).toBe('high');
+    expect(vibeMock.sent[0].notificationData.click_action).toMatch(/^\/cron-jobs\?logs=\d+$/);
 
     const sync = w.app.get(HttpCronSyncService);
     await expect(sync.syncActiveCronJobs()).resolves.toBeUndefined();

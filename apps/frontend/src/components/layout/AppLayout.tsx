@@ -18,6 +18,8 @@ import { ORIGINAL_DOCS_URL } from '@/constants/config';
 import { Avatar, RouteTransition } from '@/components/ui';
 import { DUR, EASE, gsap, motion } from '@/lib/gsap';
 import { usePresence } from '@/lib/presence';
+import { NotificationBell } from '@/features/notifications/components/NotificationBell';
+import { NotificationPrompt } from '@/features/notifications/components/NotificationPrompt';
 import { SignOutDialog } from '@/components/system/SignOutDialog';
 import { cn } from '@/utils/cn';
 import { Logo } from './Logo';
@@ -31,6 +33,8 @@ interface NavItem {
   hidden?: boolean;
 }
 
+const DESKTOP = '(min-width: 1024px)';
+
 /**
  * Signed-in shell: ink rail on the left (fixed on desktop, a drawer on mobile) and the
  * screen on the right, max width `max-w-page`. Screens render their own <PageHeader>.
@@ -40,6 +44,7 @@ export const AppLayout: React.FC = () => {
   const { isSelfHosted } = useSystem();
   const [open, setOpen] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(() => window.matchMedia(DESKTOP).matches);
   const [mounted, unmount] = usePresence(open);
   const overlay = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -77,8 +82,13 @@ export const AppLayout: React.FC = () => {
 
   // Past the lg breakpoint the rail is always visible, so the drawer closes.
   useEffect(() => {
-    const mq = window.matchMedia('(min-width: 1024px)');
-    const onChange = () => mq.matches && setOpen(false);
+    const mq = window.matchMedia(DESKTOP);
+    const onChange = () => {
+      setIsDesktop(mq.matches);
+      if (mq.matches) {
+        setOpen(false);
+      }
+    };
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
@@ -140,7 +150,10 @@ export const AppLayout: React.FC = () => {
     { to: '/profile', label: 'Account settings', Icon: RiUserSettingsLine },
   ];
 
-  const rail = (
+  // Mounted once, in whichever bar is on screen: each bell polls the inbox.
+  const bell = user && <NotificationBell email={user.email} />;
+
+  const renderRail = (trailing?: React.ReactNode) => (
     <div className="flex h-full flex-col bg-rail text-rail-fg">
       <div className="flex h-16 items-center px-5">
         <Link to="/dashboard" aria-label="Overview">
@@ -155,6 +168,7 @@ export const AppLayout: React.FC = () => {
             }
           />
         </Link>
+        {trailing && <div className="-mr-2 ml-auto">{trailing}</div>}
       </div>
       <nav aria-label="App" className="flex-1 space-y-0.5 px-3 pt-4">
         {nav
@@ -209,7 +223,10 @@ export const AppLayout: React.FC = () => {
       >
         Skip to content
       </a>
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 lg:block">{rail}</aside>
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 lg:block">
+        {renderRail(isDesktop && bell)}
+      </aside>
+      <NotificationPrompt />
 
       {/* Mobile top bar */}
       <div className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-rail-line bg-rail px-4 text-rail-fg lg:hidden">
@@ -227,6 +244,7 @@ export const AppLayout: React.FC = () => {
         <Link to="/dashboard" aria-label="Overview">
           <Logo tone="light" />
         </Link>
+        {!isDesktop && <div className="ml-auto">{bell}</div>}
       </div>
 
       {mounted && (
@@ -245,7 +263,7 @@ export const AppLayout: React.FC = () => {
             aria-label="Navigation"
             className="absolute inset-y-0 left-0 w-72 max-w-[85vw] shadow-pop"
           >
-            {rail}
+            {renderRail()}
             <button
               ref={closeButton}
               type="button"

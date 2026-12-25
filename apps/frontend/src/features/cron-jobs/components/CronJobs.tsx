@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   RiAddLine,
   RiDeleteBinLine,
@@ -93,6 +94,34 @@ export const CronJobs: React.FC = () => {
   // Targets stay set after a modal closes so its exit animation keeps its content.
   const [logsJob, setLogsJob] = useState<CronJob | null>(null);
   const [logsOpen, setLogsOpen] = useState(false);
+  // `?logs=<id>` (failure alerts link here) opens that job's runs once the list has loaded.
+  const [params, setParams] = useSearchParams();
+  const linkedLogsId = params.get('logs');
+  const refetchedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!linkedLogsId || !data || isFetching) {
+      return;
+    }
+    const job = data.find((j) => String(j.id) === linkedLogsId);
+    if (!job && refetchedFor.current !== linkedLogsId) {
+      // The cached list can be older than the job.
+      refetchedFor.current = linkedLogsId;
+      void refetch();
+      return;
+    }
+    if (job) {
+      setLogsJob(job);
+      setLogsOpen(true);
+    }
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('logs');
+        return next;
+      },
+      { replace: true }
+    );
+  }, [linkedLogsId, data, isFetching, refetch, setParams]);
   const [deletingJob, setDeletingJob] = useState<CronJob | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   // The list the server said "limit reached" against; any new list (e.g. after a delete) clears it.
