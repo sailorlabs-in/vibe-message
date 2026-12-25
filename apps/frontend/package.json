@@ -23,7 +23,7 @@
     "react-hot-toast": "^2.6.0",
     "react-redux": "^9.2.0",
     "react-router-dom": "^6.20.1",
-    "vibe-message": "^1.1.6"
+    "vibe-message": "^1.2.1"
   },
   "devDependencies": {
     "@types/node-forge": "^1.3.14",
