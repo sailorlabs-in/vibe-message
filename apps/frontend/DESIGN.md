@@ -57,7 +57,7 @@ One family per style: every serif is Instrument Serif, every sans is Geist, ever
 
 Icons: `@remixicon/react` (`Ri*Line`, size 16–20). Notification icons chosen by users stay Solar via `renderSolarOrCustom` / `SOLAR_PRESETS` in `@/utils/solarIcons`.
 
-Toasts: `react-hot-toast` (`toast.success`, `toast.error`). Already styled globally in `main.tsx`.
+Toasts: `react-hot-toast` (`toast.success`, `toast.error`). Already styled globally in `main.tsx`. Pushes that arrive while the page is open use the `vibe-message` SDK's own toast; every SDK widget (`vm-` classes) takes the tokens through the overrides at the end of `styles/index.css`.
 
 ## Motion (GSAP)
 

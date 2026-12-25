@@ -87,7 +87,8 @@ export const systemApi = baseApi.injectEndpoints({
       keepUnusedDataFor: CACHE_TIME.LONG,
     }),
 
-    /** GET /apps/system/public: public id and key of the internal notifications app. Long cache. */
+    /** GET /apps/system/public: public id and key of the internal notifications app,
+     * and the signed-in user's inbox hash. Long cache. */
     getInternalAppCredentials: build.query<InternalAppCredentials, void>({
       query: () => '/apps/system/public',
       transformResponse: (response: ApiEnvelope<InternalAppCredentials>) => unwrapData(response),
@@ -136,6 +137,5 @@ export const {
   useUpdateSystemSettingsMutation,
   useGetPublicSettingsQuery,
   useGetInternalAppCredentialsQuery,
-  useLazyGetInternalAppCredentialsQuery,
   useGetHealthQuery,
 } = systemApi;

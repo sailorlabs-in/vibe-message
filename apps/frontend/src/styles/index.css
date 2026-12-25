@@ -254,3 +254,40 @@
   color: #7584a0;
   font-style: italic;
 }
+
+/*
+ * vibe-message SDK widgets (inbox bell, soft ask, toasts, pause, install guide) in Dispatch
+ * tokens. The SDK injects its stylesheet later, so `html` is there to win on specificity. The
+ * tokens already switch with the dashboard's theme; the widgets' own `theme` option is unused.
+ */
+html {
+  --vm-accent: rgb(var(--c-brand));
+}
+html .vm-root {
+  --vm-bg: rgb(var(--c-surface));
+  --vm-fg: rgb(var(--c-ink));
+  --vm-muted: rgb(var(--c-ink-muted));
+  --vm-line: rgb(var(--c-line));
+  --vm-line-2: rgb(var(--c-line-strong));
+  --vm-hover: rgb(var(--c-raised));
+  --vm-err: rgb(var(--c-bad));
+  --vm-link: rgb(var(--c-primary));
+  font-family: inherit;
+}
+html .vm-bell:hover {
+  background: rgb(var(--c-rail-hover));
+}
+html .vm-bell:focus-visible {
+  outline-color: rgb(var(--c-rail-fg));
+}
+html .vm-badge {
+  background: rgb(var(--c-signal));
+  color: rgb(var(--c-shadow));
+}
+/* Sits inside a panel already. */
+html .vm-prefs {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}

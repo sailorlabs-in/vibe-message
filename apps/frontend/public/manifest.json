@@ -1,0 +1,10 @@
+{
+  "name": "Vibe Message",
+  "short_name": "Vibe Message",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#13203A",
+  "theme_color": "#13203A",
+  "icons": [{ "src": "/favicon.png", "sizes": "512x512", "type": "image/png" }]
+}

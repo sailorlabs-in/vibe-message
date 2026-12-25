@@ -134,6 +134,8 @@ export interface AppTopic {
 export interface InternalAppCredentials {
   public_app_id: string;
   public_key: string;
+  /** Lets the signed-in user's browser read their own inbox (`createUserHash(email)`). */
+  user_hash: string;
 }
 
 // ── Notifications ────────────────────────────────────────────────────────────
