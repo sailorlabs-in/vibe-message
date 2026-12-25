@@ -151,7 +151,7 @@ export class UsersService {
     const savedWarning = await this.warningRepository.save(warning);
 
     this.internalNotificationService
-      .notifyUserWarned(userId, data.message)
+      .notifyUserWarned(userId, data.message, savedWarning.id)
       .catch(this.logFailure('notifyUserWarned'));
     this.emailService
       .sendAccountWarningEmail(user.email, { name: user.name, warningMessage: data.message })

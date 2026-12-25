@@ -76,12 +76,9 @@ export class AppsController {
   }
 
   @Get('system/public')
-  async getSystemAppPublic() {
-    const app = await this.internalNotificationService.getOrCreateInternalApp();
-    return {
-      success: true,
-      data: { public_app_id: app.public_app_id, public_key: app.public_key || '' },
-    };
+  async getSystemAppPublic(@CurrentUser() user: JwtPayload) {
+    const data = await this.internalNotificationService.getPublicCredentials(user.email);
+    return { success: true, data };
   }
 
   @UseGuards(ApprovedGuard)
