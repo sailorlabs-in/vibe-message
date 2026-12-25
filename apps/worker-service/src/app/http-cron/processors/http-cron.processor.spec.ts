@@ -120,7 +120,13 @@ describe('HttpCronProcessor', () => {
       10,
       expect.stringContaining('Cron Job Alert'),
       expect.stringContaining('failed (Network error)'),
-      expect.objectContaining({ type: 'cron_job_failure', cronJobId: 1 })
+      expect.objectContaining({ type: 'cron_job_failure', cronJobId: 1 }),
+      expect.objectContaining({
+        click_action: '/cron-jobs?logs=1',
+        tag: 'cron-failure-1',
+        collapseKey: 'cron-failure-1',
+        urgency: 'high',
+      })
     );
   });
 
@@ -141,6 +147,7 @@ describe('HttpCronProcessor', () => {
       10,
       expect.any(String),
       expect.stringContaining('HTTP 500'),
+      expect.any(Object),
       expect.any(Object)
     );
   });

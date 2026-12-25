@@ -35,7 +35,13 @@ describe('InternalNotificationService', () => {
     mockAppRepo.findOne.mockResolvedValueOnce({ public_app_id: 'app_1', secret_key: 'sk_1' });
     mockUserRepo.findOne.mockResolvedValueOnce({ id: 7, email: 'owner@test.com' });
 
-    await service.notifyUser(7, 'Title', 'Body', { type: 'cron_job_failure' });
+    await service.notifyUser(
+      7,
+      'Title',
+      'Body',
+      { type: 'cron_job_failure' },
+      { click_action: '/cron-jobs', tag: 'cron-1', urgency: 'high', ttl: 60, collapseKey: 'cron-1' }
+    );
 
     expect(mockAppRepo.findOne).toHaveBeenCalledWith({
       where: {
@@ -52,10 +58,15 @@ describe('InternalNotificationService', () => {
       notificationData: {
         title: 'Title',
         body: 'Body',
-        icon: '/admin-icon.png',
+        icon: '/favicon.png',
         data: { type: 'cron_job_failure' },
+        click_action: '/cron-jobs',
+        tag: 'cron-1',
       },
       externalUsers: ['owner@test.com'],
+      ttl: 60,
+      urgency: 'high',
+      collapseKey: 'cron-1',
     });
   });
 

@@ -3,7 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { initServerClient } from 'vibe-message';
+import { initServerClient, type NotificationData, type SendOptions } from 'vibe-message';
 
 import {
   INTERNAL_APP_DESCRIPTION,
@@ -11,6 +11,10 @@ import {
   INTERNAL_APP_NAME,
   DEFAULT_NOTIFICATION_URL,
 } from '../constants/internal-app.constants';
+
+/** Click target, buttons, grouping and delivery options of a dashboard alert. */
+export type AlertOptions = Pick<NotificationData, 'click_action' | 'tag' | 'renotify' | 'actions'> &
+  Pick<SendOptions, 'ttl' | 'urgency' | 'collapseKey'>;
 
 /**
  * Sends admin-panel push notifications (e.g. HTTP cron failure alerts) through the
@@ -42,7 +46,8 @@ export class InternalNotificationService {
     userId: number,
     title: string,
     body: string,
-    data?: Record<string, unknown>
+    data?: Record<string, unknown>,
+    { ttl, urgency, collapseKey, ...display }: AlertOptions = {}
   ): Promise<void> {
     try {
       const internalApp = await this.findInternalApp();
@@ -72,8 +77,12 @@ export class InternalNotificationService {
           body,
           icon: INTERNAL_APP_ICON,
           data,
+          ...display,
         },
         externalUsers: [user.email],
+        ttl,
+        urgency,
+        collapseKey,
       });
     } catch (error) {
       this.logger.error(`Failed to notify user ${userId}:`, error);

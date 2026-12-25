@@ -11,6 +11,7 @@ import { InternalNotificationService } from '../../notifications/services/intern
 import {
   HTTP_CRON_DEFAULT_TIMEOUT_SECONDS,
   HTTP_CRON_MAX_RESPONSE_BODY_LENGTH,
+  HTTP_CRON_ALERT_TTL_SECONDS,
   HTTP_CRON_RETRY_PAUSE_MS,
   HTTP_CRON_USER_AGENT,
 } from '../constants/http-cron.constants';
@@ -185,6 +186,19 @@ export class HttpCronProcessor extends WorkerHost {
             cronJobId: cronJob.id,
             statusCode,
             url: cronJob.url,
+          },
+          {
+            click_action: `/cron-jobs?logs=${cronJob.id}`,
+            actions: [
+              { action: 'logs', title: 'View logs', url: `/cron-jobs?logs=${cronJob.id}` },
+              { action: 'jobs', title: 'All cron jobs', url: '/cron-jobs' },
+            ],
+            // A job that keeps failing updates its one alert instead of stacking up.
+            tag: `cron-failure-${cronJob.id}`,
+            renotify: true,
+            collapseKey: `cron-failure-${cronJob.id}`,
+            urgency: 'high',
+            ttl: HTTP_CRON_ALERT_TTL_SECONDS,
           }
         );
       } catch (notifyError: any) {
