@@ -136,6 +136,7 @@ libs/                      each one is an npm workspace package
   persistence/database/    @vibe-message/database: DatabaseModule, entities/, migrations/
 k8s/                       cloud manifests (KIND); deploy-vibe.sh / update-component.sh drive them
 selfhosted/                docker-compose for the self-hosted image
+postman/                   Postman collection of every gateway route + local/cloud environments; update it when a route changes
 ai_implementation_plans/   roadmap notes (not implemented)
 ```
 
