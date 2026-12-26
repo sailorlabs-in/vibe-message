@@ -22,6 +22,7 @@ Agents and contributors: read [`AGENTS.md`](./AGENTS.md) for the architecture ru
 - **Administration**: sign-up approval, bans, warnings, per-user app and cron-job limits, retention permission, enterprise license keys, system-wide SMTP and retention settings.
 - **Email**: verification, password reset and account notifications.
 - **Self-hosted enterprise mode** with license verification, plus Swagger docs at `/docs`.
+- **Postman collection** of every endpoint in [`postman/`](./postman): import the collection and an environment, set `adminEmail` / `adminPassword` and run the folders in order.
 
 Planned work lives in `ai_implementation_plans/` and is not implemented yet.
 
